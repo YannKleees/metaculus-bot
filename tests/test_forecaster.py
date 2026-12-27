@@ -323,7 +323,7 @@ def test_plan_may_fail(monkeypatch):
 
 def test_tools_for_claude_code():
     names = [t["name"] for t in tools.answer({"method": "tools/list"})["tools"]]
-    assert names == ["python", "get_series", "get_weather", "get_table", "get_markets"]
+    assert names == ["python", "get_station", "get_series", "get_weather", "get_table", "get_markets"]
     ask = {"method": "tools/call", "params": {"name": "get_series", "arguments": {}}}
     assert "did not work" in tools.answer(ask)["content"][0]["text"]
 
@@ -412,7 +412,14 @@ def test_plan_never_costs_extra(tmp_path, monkeypatch):
 
 def test_page_without_a_table_is_no_problem(monkeypatch):
     monkeypatch.setattr(pages, "load", lambda url: (b"<html><p>No numbers here</p></html>", "text/html"))
-    assert "did not work" in data.run("get_table", {"url": "https://x.org"})
+    text = data.run("get_table", {"url": "https://x.org"})
+    assert "No table" in text and "No numbers here" in text
+
+
+def test_seconds_since_1970_are_dates(monkeypatch):
+    rows = [[1798329600 - 86400 * i, 100 - i] for i in range(40)]  # newest first, rising
+    monkeypatch.setattr(pages, "load", lambda url: (json.dumps(rows).encode(), "application/json"))
+    assert "went up in 100%" in pages.table("https://x.org", column="1", steps=1)
 
 
 def test_nothing_unexpected_stops_the_run(monkeypatch):

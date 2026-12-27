@@ -1,13 +1,14 @@
 """Data the forecasters can ask for: prices, economic series and weather, each with what usually happens."""
 
 import io
+import json
 
 import numpy as np
 import pandas as pd
 import requests
 
 from .markets import markets
-from .pages import table
+from .pages import load, table
 
 LEVELS = (1, 5, 10, 20, 40, 50, 60, 80, 90, 95, 99)
 AGENT = {"User-Agent": "Mozilla/5.0"}
@@ -83,6 +84,8 @@ def series(source, symbol, end):
     text += "\n".join(f"{day:%Y-%m-%d},{value:.6g}" for day, value in past.tail(250).items())
     if end <= past.index[-1]:
         return text
+    if len(past) < 40:
+        return f"{text}\n\nToo new for percentiles. Compare it with similar companies and give a wide range."
     levels, steps = spread(past, end)
     rows = ", ".join(f"{k}%: {v:.6g}" for k, v in levels.items())
     return f"""{text}
@@ -145,7 +148,8 @@ def weather(place, variable, start, end):
             text.append("Highest day for each member: " + ", ".join(f"{v:g}" for v in sorted(rows.max())))
             text.append("Lowest day for each member: " + ", ".join(f"{v:g}" for v in sorted(rows.min())))
     text.append("The same days in the last ten years, as sum, highest and lowest day:")
-    old = ask(archive, **where, start_date=f"{first.year - 11}-01-01", end_date=f"{first.year - 1}-12-31")["daily"]
+    until = min(pd.Timestamp(first.year - 1, 12, 31), now - pd.Timedelta(days=2))
+    old = ask(archive, **where, start_date=f"{first.year - 11}-01-01", end_date=f"{until:%Y-%m-%d}")["daily"]
     old = pd.Series(old[variable], pd.to_datetime(old["time"]), dtype=float)
     for back in range(1, 11):
         shift = pd.DateOffset(years=back)
@@ -155,8 +159,74 @@ def weather(place, variable, start, end):
     return "\n".join(text)
 
 
+def station(code, start, end):
+    """
+    Values that a weather station reported, and the same days of earlier years.
+
+    :param code: ICAO code of the airport, for example KMSP
+    :param start: first day as YYYY-MM-DD
+    :param end: last day as YYYY-MM-DD
+    :return: text
+    """
+    first, last, now = pd.Timestamp(start), pd.Timestamp(end), pd.Timestamp.now().normalize()
+    if code[0] == "K":
+        query = {"sid": code, "sdate": f"{now.year - 31}-01-01", "edate": f"{now:%Y-%m-%d}"}
+        query["elems"] = "maxt,mint,pcpn,snow,snwd"
+        rows = json.loads(load(f"https://data.rcc-acis.org/StnData?params={json.dumps(query)}")[0])["data"]
+        df = pd.DataFrame(rows, columns=["day", "high F", "low F", "rain in", "snow in", "snow depth in"])
+    else:
+        home = "https://mesonet.agron.iastate.edu"
+        net = json.loads(load(f"{home}/api/1/station/{code}.json")[0])["data"][0]["network"]
+        address = f"{home}/cgi-bin/request/daily.py?network={net}&stations={code}&sts={now.year - 15}-01-01"
+        body = load(f"{address}&ets={now:%Y-%m-%d}&var=max_temp_f&var=min_temp_f&var=precip_in&format=json")[0]
+        df = pd.DataFrame(json.loads(body))[["day", "max_temp_f", "min_temp_f", "precip_in"]]
+    df = df.set_index(pd.to_datetime(df.pop("day")))
+    text = [f"{code}, T is a trace, M is missing. Last 15 days:", df.tail(15).to_csv(), "The same days before:"]
+    for back in range(1, now.year - df.index[0].year + 1):
+        shift = pd.DateOffset(years=back)
+        text.append(df[first - shift : last - shift].to_csv(header=False).strip())
+    return "\n".join(text)[:12000]
+
+
+TESTED = """Tested addresses, change the ids and dates:
+Deribit settlement: https://www.deribit.com/api/v2/public/get_delivery_prices?index_name=btc_usd&count=100
+Coinbase (time, low, high, open, close): https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=86400
+Bitcoin ETF flows: https://farside.co.uk/bitcoin-etf-flow-all-data/
+Crypto fear and greed: https://api.alternative.me/fng/?limit=400
+Argentina: https://api.argentinadatos.com/v1/cotizaciones/dolares/blue and /v1/finanzas/indices/riesgo-pais
+Brazil IPCA (433), IPCA-15 (7478): https://api.bcb.gov.br/dados/serie/bcdata.sgs.433/dados/ultimos/20?formato=json
+UK monthly GDP: https://www.ons.gov.uk/generator?format=csv&uri=/economy/grossdomesticproductgdp/timeseries/ecyx/mgdp
+US 30 year auctions: https://www.treasurydirect.gov/TA_WS/securities/search?type=Bond&format=json
+Buoys: https://www.ndbc.noaa.gov/data/realtime2/46026.txt
+Earthquakes: https://earthquake.usgs.gov/fdsnws/event/1/query?format=csv&minmagnitude=4&starttime=2026-01-01 (also latitude, longitude, maxradiuskm)
+Kp index with forecast: https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json
+Sunspots: https://www.sidc.be/SILSO/DATA/EISN/EISN_current.csv
+Rocket launches: https://ll.thespacedevs.com/2.2.0/launch/previous/?limit=100
+Ship traffic in Hormuz: https://hormuz.now/api/daily.csv
+Public Telegram channels with search: https://t.me/s/GeneralStaffZSU?q=word, also kpszsu (air force) and Ukrenergo"""
+
 DAY = {"type": "string", "description": "YYYY-MM-DD"}
 TOOLS = {
+    "get_station": (
+        station,
+        {
+            "description": "Daily values that a weather station really reported, with the same days of many earlier years. "
+            "Use it together with get_weather when a question names an airport or a station. In the United States with rain "
+            "and snow, elsewhere only temperature. For temperature the source of the question may use Celsius.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "code": {
+                        "type": "string",
+                        "description": "ICAO code, for example KMSP, MPTO or KNYC (Central Park)",
+                    },
+                    "start": DAY,
+                    "end": DAY,
+                },
+                "required": ["code", "start", "end"],
+            },
+        },
+    ),
     "get_series": (
         series,
         {
@@ -210,7 +280,8 @@ TOOLS = {
             "description": "Read the tables of a web page, or a CSV, JSON or Excel file, completely and without mistakes "
             "from copying. Without a number it lists the tables of the page. With column and steps it also counts how far "
             "the numbers moved over that many rows. Use it whenever a source shows its data as a table or offers a "
-            "download, for example Wikipedia, box office, polls, sports or statistics offices.",
+            "download, for example Wikipedia, box office, polls, sports or statistics offices. A PDF or a page without a "
+            "table is returned as text, and find then shows the lines around a word.\n" + TESTED,
             "input_schema": {
                 "type": "object",
                 "properties": {

@@ -7,3 +7,4 @@ openpyxl
 html5lib
 beautifulsoup4
 python-calamine
+pypdf

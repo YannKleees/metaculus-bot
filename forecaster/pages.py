@@ -7,8 +7,10 @@ import re
 import socket
 from urllib.parse import urljoin, urlsplit
 
+import lxml.html
 import pandas as pd
 import requests
+from pypdf import PdfReader
 
 AGENT = {"User-Agent": "Mozilla/5.0 (compatible; metaculus-bot; +https://github.com/YannKleees/metaculus-bot)"}
 SIZE = 25_000_000  # bytes
@@ -55,8 +57,10 @@ def lists(thing):
             found.append(now)
         if isinstance(now, dict):
             todo += now.values()
-        elif isinstance(now, list) and len(now) < 50:
-            todo += now
+        elif isinstance(now, list) and len(now) < 50:  # rows that are lists of plain values are no tables
+            todo += [
+                x for x in now if isinstance(x, dict) or (isinstance(x, list) and x and isinstance(x[0], (dict, list)))
+            ]
     return sorted(found, key=len, reverse=True)[:20]
 
 
@@ -75,7 +79,33 @@ def tables(body, kind, url):
         return [pd.json_normalize(x) if isinstance(x[0], dict) else pd.DataFrame(x) for x in lists(json.loads(text))]
     if "html" in kind or "<table" in text[:200_000].lower():
         return pd.read_html(io.StringIO(text))
-    return [pd.read_csv(io.StringIO(text), sep=None, engine="python", on_bad_lines="skip")]
+    gap = None if re.search(r"[,;\t|]", text[:300]) else r"\s+"  # some files only have spaces
+    return [pd.read_csv(io.StringIO(text), sep=gap, engine="python", on_bad_lines="skip")]
+
+
+def plain(body, find=""):
+    """
+    Words of a page or a PDF, for sources without a table.
+
+    :param body: bytes of the page or the file
+    :param find: only show the lines around this text
+    :return: text
+    """
+    if body[:4] == b"%PDF":
+        text = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(body)).pages[:40])
+    else:
+        page = lxml.html.fromstring(body)
+        for part in page.xpath("//script|//style|//noscript"):
+            part.drop_tree()
+        for part in page.xpath("//time[@datetime]"):  # Telegram only shows the hour
+            part.text = part.get("datetime")
+        text = "\n".join(page.itertext())
+    lines = [line for line in (re.sub(r"\s+", " ", raw).strip() for raw in text.splitlines()) if line]
+    if find:
+        hits = [i for i, line in enumerate(lines) if find.lower() in line.lower()]
+        lines = [lines[i] for i in sorted({j for i in hits for j in range(max(0, i - 3), min(len(lines), i + 4))})]
+    text = "\n".join(lines) or "Nothing found."
+    return text if len(text) <= ROOM else f"{text[: ROOM // 2]}\n... left out, use find ...\n{text[-ROOM // 2 :]}"
 
 
 def numbers(column):
@@ -100,6 +130,8 @@ def moves(df, column, steps):
     for name in df.columns[:3]:
         text = df[name].astype(str)
         days = pd.to_datetime(text.where(text.str.contains(r"\d{4}|[-/]\d")), errors="coerce", format="mixed")
+        if numbers(df[name]).between(1e9, 2e9).all():  # seconds since 1970
+            days = pd.to_datetime(numbers(df[name]), unit="s")
         if name != column and days.notna().mean() > 0.8:
             values, order = values[days.sort_values().index][days.notna()], f"oldest first by {name}"
             break
@@ -119,7 +151,7 @@ def moves(df, column, steps):
 
 def table(url, number=None, find="", column="", steps=1):
     """
-    Show the tables of a page or one of them.
+    Show the tables of a page or one of them. Without a table it shows the text.
 
     :param url: address of a page, CSV, JSON or Excel file
     :param number: which table, None for an overview
@@ -128,7 +160,13 @@ def table(url, number=None, find="", column="", steps=1):
     :param steps: rows between the last known value and the answer
     :return: text
     """
-    found = tables(*load(url), url)
+    body, kind = load(url)
+    if body[:4] == b"%PDF":
+        return plain(body, find)
+    try:
+        found = tables(body, kind, url)
+    except (ImportError, ValueError):
+        return "No table, this is the text of the page.\n" + plain(body, find)
     for df in found:
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = [" ".join(dict.fromkeys(str(p) for p in c)) for c in df.columns]
