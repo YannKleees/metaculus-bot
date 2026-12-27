@@ -234,6 +234,10 @@ def opinion(mind, question, prompt):
     try:
         reply = mind.ask(MODEL, prompt, schema(question), searches=SEARCHES, effort="xhigh", tokens=64000)
         result = read(question, reply)
+    except Broke:
+        if not plan.ready():
+            raise
+        return None  # the plan goes on alone
     except (ValueError, KeyError, OSError, anthropic.APIError) as error:
         print("one forecaster failed:", type(error).__name__, str(error)[:200], flush=True)
         return None

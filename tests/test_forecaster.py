@@ -322,3 +322,10 @@ def test_tools_for_claude_code():
     assert names == ["python", "get_series", "get_weather"]
     ask = {"method": "tools/call", "params": {"name": "get_series", "arguments": {}}}
     assert "did not work" in tools.answer(ask)["content"][0]["text"]
+
+
+def test_plan_goes_on_without_credit(monkeypatch):
+    monkeypatch.setattr(plan, "ready", lambda: True)
+    monkeypatch.setattr(plan, "Plan", lambda: Fake({"percent": 20}))
+    result, _ = bot.forecast(Fake(*[mind.Broke("empty")] * 3, cost=0), ask("binary"))
+    assert result["probability_yes"] == pytest.approx(0.2)
