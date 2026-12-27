@@ -3,8 +3,8 @@
 A bot that forecasts real events for the [Metaculus FutureEval tournament](https://www.metaculus.com/futureeval/).
 
 1. **Look.** Find open questions that have no forecast yet.
-2. **Think.** Three independent Claude agents search the web, open the page that decides the question and calculate in Python. They can ask for prices, economic series and weather, each with what usually happens.
-3. **Review.** When they disagree, a fourth agent reads their answers and checks the facts on which they differ.
+2. **Think.** A Claude agent works at maximum effort. It searches the web, opens the page that decides the question, collects the history and calculates in Python. It can ask for prices, economic series and weather, each with what usually happens. The method follows what [takeoff.watch](https://takeoff.watch/methodology) describes.
+3. **Check.** When the budget of the question allows it, a second agent starts from zero. If the two disagree, a third one reads both answers and checks the facts on which they differ.
 4. **Combine.** Average the answers, widen narrow ranges a little and never go below 2% or above 98%.
 5. **Send.** One forecast and one private comment for each question. Nobody changes a forecast by hand.
 
