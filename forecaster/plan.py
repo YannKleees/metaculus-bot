@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 
 MODEL = os.environ.get("PLAN_MODEL") or "claude-fable-5-2"
-EFFORT = os.environ.get("PLAN_EFFORT") or "high"
+EFFORT = os.environ.get("PLAN_EFFORT") or "xhigh"
 LATE = 1500  # seconds
 PAID = threading.Event()  # set when more use of the plan would cost extra money
 HOME = Path(__file__).parent.parent
