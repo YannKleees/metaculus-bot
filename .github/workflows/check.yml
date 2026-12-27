@@ -153,3 +153,14 @@ jobs:
               text = data.run("get_table", {"url": url, "browser": True})
               print(f"== {url} {time.time() - start:.0f} s, {len(text)} characters:", text[:250].replace("\n", " | "))
           P
+      - name: Does the bot find its own earlier answers? Only the testing area is shown.
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+        run: |
+          python - <<'P'
+          from forecaster import bot, metaculus
+          posts = metaculus.call("GET", "/posts/", params={"tournaments": "bot-testing-area", "statuses": "open", "limit": 100})["results"]
+          for post in posts:
+              text = bot.memory("bot-testing-area", post)
+              print("memory:", post["title"][:70], "|", text[-330:].replace("\n", " | ") or "nothing related")
+          P

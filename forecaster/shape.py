@@ -144,3 +144,24 @@ def options(answers):
     p = np.round(p / p.sum(), 6)
     p[p.argmax()] += 1 - p.sum()
     return [round(float(v), 6) for v in p]
+
+
+def told(question):
+    """
+    The latest forecast of the bot in words.
+
+    :param question: question from the API with the forecast of the bot
+    :return: text
+    """
+    values = question["my_forecasts"]["latest"]["forecast_values"]
+    if question["type"] == "binary":
+        return f"{values[1]:.0%} yes"
+    if question["type"] == "multiple_choice":
+        return ", ".join(f"{name} {v:.0%}" for name, v in zip(question["options"], values) if v is not None)
+    x = grid(question)
+    points = {k: x[min(np.searchsorted(values, k / 100), len(x) - 1)] for k in (10, 50, 90)}
+    if question["type"] == "date":
+        points = {k: np.datetime64("1970-01-01") + np.timedelta64(int(v), "D") for k, v in points.items()}
+    else:
+        points = {k: f"{v:.5g}" for k, v in points.items()}
+    return f"10%: {points[10]}, 50%: {points[50]}, 90%: {points[90]} {question.get('unit') or ''}".strip()

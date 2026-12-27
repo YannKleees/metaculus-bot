@@ -1,6 +1,8 @@
 """Read questions from Metaculus and send forecasts."""
 
+import math
 import os
+import re
 import time
 from datetime import UTC, datetime
 
@@ -98,3 +100,72 @@ def send(post, forecast, comment):
             if not wait:
                 raise
             time.sleep(wait)
+
+
+def words(title):
+    """
+    :param title: title of a question
+    :return: set of its longer words and numbers
+    """
+    return {w for w in re.findall(r"\w+", title.lower()) if len(w) > 3} - {
+        *(
+            [
+                "will",
+                "have",
+                "been",
+                "what",
+                "many",
+                "much",
+                "than",
+                "more",
+                "less",
+                "that",
+                "this",
+                "with",
+                "from",
+                "before",
+                "after",
+                "between",
+                "least",
+                "most",
+            ]
+        ),
+        *(
+            [
+                "january",
+                "december",
+                "2026",
+                "2027",
+                "according",
+                "value",
+                "reported",
+                "number",
+                "total",
+                "highest",
+                "lowest",
+                "close",
+                "according",
+            ]
+        ),
+    }
+
+
+def related(post, tournament, most=3):
+    """
+    Questions of the same tournament about the same thing that the bot has already answered.
+
+    :param post: post of the new question
+    :param tournament: id or name
+    :param most: highest number of questions
+    :return: list of posts with the forecast of the bot
+    """
+    posts = call(
+        "GET", "/posts/", params={"tournaments": tournament, "statuses": ["open", "closed", "resolved"], "limit": 100}
+    )["results"]
+    seen = [words(p["title"]) for p in posts]
+    rare = {w: math.log(len(posts) / sum(w in s for s in seen)) for w in set().union(*seen)}
+    want = words(post["title"])
+    near = [(sum(rare[w] for w in want & s), p) for s, p in zip(seen, posts) if p["id"] != post["id"]]
+    limit = 0.35 * sum(rare.get(w, 0) for w in want)
+    near = [p for score, p in sorted(near, key=lambda n: -n[0]) if score > max(limit, 4)][:most]
+    return [p for p in (call("GET", f"/posts/{p['id']}/") for p in near) if p.get("question") and done(p["question"])]

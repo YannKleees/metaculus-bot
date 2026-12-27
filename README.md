@@ -8,6 +8,8 @@ A bot that forecasts real events for the [Metaculus FutureEval tournament](https
 4. **Combine.** Average the answers, widen narrow ranges a little and never go below 2% or above 98%.
 5. **Send.** One forecast and one private comment for each question. Nobody changes a forecast by hand.
 
+The bot also shows its agents what it said about related questions of the same tournament, so that its answers fit together. Results of resolved questions are saved in [results](results) once a day.
+
 ## Set up
 
 1. Add the secrets `METACULUS_TOKEN` and `ANTHROPIC_API_KEY` under Settings, Secrets and variables, Actions.

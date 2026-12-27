@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 import requests
 
-from forecaster import bot, data, markets, metaculus, mind, pages, plan, shape, tools
+from forecaster import bot, data, markets, metaculus, mind, pages, plan, score, shape, tools
 
 
 def ask(kind="numeric", low=0.0, high=100.0, n=200, open_low=False, open_high=True, **more):
@@ -471,3 +471,58 @@ def test_browser_only_when_asked(monkeypatch):
     monkeypatch.setattr(pages, "browse", lambda url: b"<table><tr><th>A</th></tr><tr><td>7</td></tr></table>")
     assert "7" not in pages.table("https://x.org")
     assert "7" in pages.table("https://x.org", browser=True)
+
+
+def told(kind, values, **more):
+    return shape.told({**ask(kind, **more), "my_forecasts": {"latest": {"forecast_values": values}}})
+
+
+def test_forecasts_in_words():
+    assert told("binary", [0.28, 0.72]) == "72% yes"
+    assert told("multiple_choice", [0.7, 0.3], options=["A", "B"]) == "A 70%, B 30%"
+    assert told("numeric", list(np.linspace(0, 1, 201))) == "10%: 10, 50%: 50, 90%: 90"
+
+
+def test_related_questions_reach_the_agents(monkeypatch):
+    titles = [
+        "Snow depth at Minneapolis airport on Friday?",
+        "Snowfall at Minneapolis airport on Friday?",
+        "Gold price?",
+    ]
+    titles += [f"Something else number{i} entirely{i}?" for i in range(9)]
+    posts = [{**post(i, True), "title": title} for i, title in enumerate(titles)]
+    for p in posts:
+        p["question"]["my_forecasts"]["latest"] = {"forecast_values": [0.2, 0.8]}
+
+    def call(method, path, params=None):
+        return {"results": posts} if path == "/posts/" else posts[int(path.split("/")[2])]
+
+    monkeypatch.setattr(metaculus, "call", call)
+    text = bot.memory("minibench", posts[0])
+    assert "Snowfall at Minneapolis" in text and "80% yes" in text and "Gold" not in text
+    fake = Fake({"percent": 30}, {"percent": 30})
+    bot.forecast(fake, posts[0]["question"], text)
+    assert "Snowfall at Minneapolis" in fake.prompt
+    monkeypatch.setattr(metaculus, "call", lambda *a, **k: 1 / 0)
+    assert bot.memory("minibench", posts[0]) == ""
+
+
+def test_results_only_show_resolved_questions(monkeypatch, tmp_path):
+    q = {**ask("binary"), "resolution": "yes", "my_forecasts": {"latest": {"forecast_values": [0.2, 0.8]}}}
+    q["my_forecasts"]["score_data"] = {"spot_peer_score": 12.34}
+    asked = []
+
+    def call(method, path, params=None):
+        asked.append(params)
+        if path == "/posts/":
+            return {"results": [{"id": 5, "title": "Snow?"}] if params["tournaments"] == 33234 else []}
+        if path.startswith("/leaderboards"):
+            return {"entries": [{"user": {"username": score.BOT}, "rank": 3, "score": 12.3}], "finalized": False}
+        return {"id": 33234} if "projects" in path else {"question": q}
+
+    monkeypatch.setattr(metaculus, "call", call)
+    monkeypatch.setattr(score, "PLACE", tmp_path / "results")
+    score.main()
+    text = (tmp_path / "results/README.md").read_text()
+    assert "| 12.3 | Snow? | 80% yes | yes |" in text and "rank 3 of 1, 12 points, not final" in text
+    assert {a["statuses"] for a in asked if a} == {"resolved"}
