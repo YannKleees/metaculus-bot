@@ -16,7 +16,7 @@ from .mind import Broke, Mind
 MODEL = "claude-opus-5-6"
 RUNS = 3  # at most two forecasters, and a reviewer when they disagree
 ENOUGH = 1.5  # dollars for a question. A cheap one gets a second opinion, an expensive one does not.
-SEARCHES = 30
+SEARCHES = 20
 TOGETHER = 5  # questions at the same time
 WIDER = 1.15  # language models give ranges that are too narrow
 FEW = 25  # discrete questions with up to this many outcomes get one chance for each
@@ -229,7 +229,7 @@ def opinion(mind, question, prompt):
     :return: result of ``read`` and the reasoning, or None when it failed
     """
     try:
-        reply = mind.ask(MODEL, prompt, schema(question), searches=SEARCHES, effort="max", tokens=64000)
+        reply = mind.ask(MODEL, prompt, schema(question), searches=SEARCHES, effort="xhigh", tokens=64000)
         result = read(question, reply)
     except (ValueError, KeyError, OSError, anthropic.APIError) as error:
         print("one forecaster failed:", type(error).__name__, str(error)[:200], flush=True)

@@ -14,7 +14,7 @@ PRICES = {  # dollars for a million tokens: input, output, cache write, cache re
 }
 SEARCH = 0.01  # dollars for one web search
 SOON, LATE = 900, 1800  # seconds until a forecaster must answer, and until it is stopped
-DEAR = 1.2  # dollars until a forecaster must answer
+DEAR = 0.8  # dollars until a forecaster must answer
 
 
 class Broke(Exception):
