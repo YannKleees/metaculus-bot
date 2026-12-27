@@ -1,0 +1,27 @@
+# Metaculus bot
+
+A bot that forecasts real events for the [Metaculus FutureEval tournament](https://www.metaculus.com/futureeval/).
+
+1. **Look.** Find open questions that have no forecast yet.
+2. **Count.** For prices and economic series, a program works out what usually happens over the same number of days.
+3. **Think.** Two independent Claude agents search the web, open the page that decides the question and calculate in Python. A third one joins when they disagree.
+4. **Combine.** Average the answers, widen narrow ranges a little and never go below 2% or above 98%.
+5. **Send.** One forecast and one private comment for each question. Nobody changes a forecast by hand.
+
+## Set up
+
+1. Add the secrets `METACULUS_TOKEN` and `ANTHROPIC_API_KEY` under Settings, Secrets and variables, Actions.
+2. Start the workflow "Forecast" by hand. It answers one question in the unscored testing area.
+3. Add the variable `TOURNAMENTS` with the value `minibench`. From then on the bot runs by itself. Delete it to stop.
+
+`SPEND` is an optional variable with the dollars one run may spend. The default is 15.
+
+```
+pip install -r requirements.txt
+python -m forecaster.bot bot-testing-area --limit 1 --dry   # shows a forecast, sends nothing
+python -m pytest
+```
+
+Prices come from Yahoo Finance, economic series from FRED. This product uses FRED data but is not endorsed or certified by the Federal Reserve Bank of St. Louis.
+
+MIT licence. Made by Yann Klees with the help of an AI coding assistant (Claude).

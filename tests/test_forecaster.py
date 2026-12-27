@@ -1,0 +1,240 @@
+from types import SimpleNamespace as Box
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from forecaster import anchor, bot, metaculus, mind, shape
+
+
+def ask(kind="numeric", low=0.0, high=100.0, n=200, open_low=False, open_high=True, **more):
+    scaling = {
+        "range_min": low,
+        "range_max": high,
+        "zero_point": None,
+        "inbound_outcome_count": n,
+        "continuous_range": None,
+    }
+    return {
+        "id": 7,
+        "title": "Test?",
+        "type": kind,
+        "scaling": scaling,
+        "open_lower_bound": open_low,
+        "open_upper_bound": open_high,
+        **more,
+    }
+
+
+def allowed(cdf, question):
+    """The checks of the server."""
+    n = question["scaling"]["inbound_outcome_count"]
+    steps = np.diff(cdf)
+    assert len(cdf) == n + 1
+    assert steps.min() >= 0.01 / n - 1e-9
+    assert steps.max() <= 0.2 * 200 / n + 1e-9
+    assert cdf[0] >= 0.001 if question["open_lower_bound"] else cdf[0] == 0
+    assert cdf[-1] <= 0.999 if question["open_upper_bound"] else cdf[-1] == 1
+
+
+@pytest.mark.parametrize("open_low", [True, False])
+@pytest.mark.parametrize("open_high", [True, False])
+@pytest.mark.parametrize("middle,width", [(50, 10), (0.2, 0.1), (99.9, 3), (-40, 5), (400, 20), (50, 0), (50, 1e-6)])
+def test_every_distribution_is_valid(open_low, open_high, middle, width):
+    question = ask(open_low=open_low, open_high=open_high)
+    levels = {k: middle + width * (k - 50) / 50 for k in anchor.LEVELS}
+    allowed(shape.numeric(question, [levels, levels]), question)
+
+
+def test_mass_near_a_closed_bound_stays():
+    question = ask()
+    cdf = shape.numeric(question, [dict(zip(anchor.LEVELS, np.linspace(0.1, 2.5, 11)))])
+    assert cdf[5] > 0.8
+
+
+def test_median_is_kept():
+    question = ask()
+    cdf = shape.numeric(question, [dict(zip(anchor.LEVELS, np.linspace(20, 60, 11)))])
+    assert np.interp(0.5, cdf, shape.grid(question)) == pytest.approx(40, abs=1)
+
+
+def test_logarithmic_grid():
+    question = ask(low=1, high=1000)
+    question["scaling"]["zero_point"] = 0
+    x = shape.grid(question)
+    assert (x[0], x[-1]) == pytest.approx((1, 1000))
+    assert x[100] == pytest.approx(1000**0.5)
+
+
+@pytest.mark.parametrize("open_low", [True, False])
+@pytest.mark.parametrize("open_high", [True, False])
+def test_discrete(open_low, open_high):
+    question = ask("discrete", -0.5, 9.5, 10, open_low, open_high)
+    names = shape.outcomes(question)
+    assert len(names) == 10 + open_low + open_high
+    assert names[open_low] == "0"
+    chances = [1.0] * len(names)
+    chances[3] = 89.0
+    cdf = shape.counts(question, [chances])
+    allowed(cdf, question)
+    whole = np.diff(np.r_[0 if open_low else [], cdf, 1 if open_high else []])
+    assert whole.argmax() == 3
+
+
+def test_binary_and_options():
+    assert shape.binary([0.5, 0.5]) == 0.5
+    assert shape.binary([1, 1]) == 0.98
+    assert shape.binary([0.1, 0.3]) == pytest.approx(0.1791, abs=1e-3)
+    p = shape.options([[100, 0, 0], [80, 10, 10]])
+    assert sum(p) == pytest.approx(1, abs=1e-9)
+    assert min(p) >= 0.0099
+
+
+def test_spread_is_honest():
+    rng, inside = np.random.default_rng(1), []
+    for _ in range(300):
+        values = 100 * np.exp(np.cumsum(rng.normal(0, 0.02, 510)))
+        days = pd.bdate_range("2024-01-01", periods=510)
+        levels, steps = anchor.spread(pd.Series(values[:500], days[:500]), days[-1])
+        assert steps == 10
+        inside.append(levels[10] < values[-1] < levels[90])
+    assert 0.74 < np.mean(inside) < 0.86
+
+
+class Fake:
+    """A mind that always gives the same answers."""
+
+    def __init__(self, *answers, cost=0.1):
+        self.answers, self.spent, self.cost, self.calls = list(answers), 0, cost, 0
+
+    def part(self):
+        return self
+
+    def ask(self, model, prompt, schema=None, **more):
+        self.spent += self.cost
+        if "haiku" in model:
+            return {"source": "none", "symbol": "", "end": ""}
+        self.calls += 1
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return {"reasoning": "Because.", **answer}
+
+
+def test_third_opinion_only_when_needed():
+    question = ask("binary")
+    fake = Fake({"percent": 40}, {"percent": 45}, {"percent": 99})
+    result, comment = bot.forecast(fake, question)
+    assert fake.calls == 2 and 0.40 < result["probability_yes"] < 0.45
+    assert comment.count("Because.") == 2
+    fake = Fake({"percent": 20}, {"percent": 60}, {"percent": 50})
+    bot.forecast(fake, question)
+    assert fake.calls == 3
+
+
+def test_expensive_question_stops():
+    fake = Fake({"percent": 20}, {"percent": 60}, cost=1)
+    assert bot.forecast(fake, ask("binary"))[0]["probability_yes"] == 0.2
+
+
+def test_one_failure_is_survived():
+    fake = Fake(ValueError("cut off"), {"percent": 30}, {"percent": 30})
+    assert bot.forecast(fake, ask("binary"))[0]["probability_yes"] == pytest.approx(0.3)
+
+
+def test_multiple_choice_and_numeric():
+    question = ask("multiple_choice", options=["A", "B", "C"])
+    result, _ = bot.forecast(Fake(*[{"o0": 70, "o1": 20, "o2": 10}] * 2), question)
+    assert list(result["probability_yes_per_category"]) == ["A", "B", "C"]
+    question = ask()
+    answer = {f"p{k}": k / 2 + 10 for k in anchor.LEVELS}
+    result, _ = bot.forecast(Fake(answer, answer), question)
+    allowed(result["continuous_cdf"], question)
+
+
+def test_bad_numbers_are_refused():
+    with pytest.raises(ValueError):
+        bot.read(ask("binary"), {"reasoning": "", "percent": 140})
+    with pytest.raises(ValueError):
+        bot.read(ask(), {"reasoning": "", **{f"p{k}": -k for k in anchor.LEVELS}})
+
+
+def post(number, answered=False, kind="binary"):
+    return {
+        "id": number,
+        "question": {**ask(kind), "id": number * 10, "my_forecasts": {"latest": {} if not answered else {"x": 1}}},
+    }
+
+
+def test_answers_once(monkeypatch):
+    sent, posts = [], {1: post(1), 2: post(2, True), 3: post(3, kind="date")}
+
+    def call(method, path, **more):
+        if path == "/posts/":
+            return {"results": list(posts.values()), "next": None}
+        if method == "GET":
+            return posts[int(path.split("/")[2])]
+        sent.append(more["json"])
+        posts[1] = post(1, True)
+        return {}
+
+    monkeypatch.setattr(metaculus, "call", call)
+    fake = Fake(*[{"percent": 30}] * 9)
+    bot.once(fake, ["minibench"], False, {})
+    bot.once(fake, ["minibench"], False, {})
+    assert len(sent) == 1
+    assert sent[0]["forecasts"][0]["question"] == 10
+    assert sent[0]["comments"][0] == {
+        "on_post": 1,
+        "text": sent[0]["comments"][0]["text"],
+        "is_private": True,
+        "included_forecast": True,
+    }
+
+
+def test_too_late_is_skipped(monkeypatch):
+    late, soon = post(1), post(2)
+    late["question"]["spot_scoring_time"] = "2020-01-01T00:00:00Z"
+    soon["question"]["spot_scoring_time"] = "2999-01-01T00:00:00Z"
+    monkeypatch.setattr(metaculus, "call", lambda *a, **k: {"results": [late, soon], "next": None})
+    assert [p["id"] for p in metaculus.waiting("minibench")] == [2]
+
+
+def test_parts_count_for_the_whole_run(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    whole = mind.Mind(1)
+    usage = Box(
+        input_tokens=0,
+        output_tokens=50000,
+        cache_creation_input_tokens=0,
+        cache_read_input_tokens=0,
+        server_tool_use=None,
+    )
+    whole.part().pay("claude-opus-5-6", usage)
+    assert whole.spent == pytest.approx(1)
+    with pytest.raises(mind.Broke):
+        whole.part().ask("claude-opus-5-6", "Hello")
+
+
+def test_failed_question_is_not_paid_forever(monkeypatch):
+    monkeypatch.setattr(metaculus, "waiting", lambda name: [post(1)])
+    fake, failed = Fake(*[ValueError("no")] * 30), {}
+    for _ in range(5):
+        bot.once(fake, ["minibench"], False, failed)
+    assert fake.calls == 6
+
+
+def test_cost_and_limit(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    one = mind.Mind(0.05)
+    usage = Box(
+        input_tokens=1000,
+        output_tokens=1000,
+        cache_creation_input_tokens=0,
+        cache_read_input_tokens=10000,
+        server_tool_use=Box(web_search_requests=3),
+    )
+    one.pay("claude-opus-5-6", usage)
+    assert one.spent == pytest.approx(0.004 + 0.02 + 0.002 + 0.03)
+    with pytest.raises(mind.Broke):
+        one.ask("claude-opus-5-6", "Hello")
