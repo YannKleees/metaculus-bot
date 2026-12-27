@@ -22,8 +22,6 @@ concurrency:
 
 jobs:
   forecast:
-    # The schedule only works after the variable TOURNAMENTS is set, for example to "minibench".
-    if: github.event_name == 'workflow_dispatch' || vars.TOURNAMENTS != ''
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
@@ -45,7 +43,7 @@ jobs:
         if: github.event_name == 'schedule'
         run: python -m forecaster.bot $TOURNAMENTS --minutes 55 --spend ${SPEND:-15}
         env:
-          TOURNAMENTS: ${{ vars.TOURNAMENTS }}
+          TOURNAMENTS: minibench 33232  # 33232 is the Spring 2027 season
           SPEND: ${{ vars.SPEND }}
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
