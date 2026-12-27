@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 
 import requests
 
@@ -46,7 +47,11 @@ def ask(url, **query):
     :param query: parameters
     :return: decoded answer
     """
-    answer = requests.get(url, params=query, timeout=20, headers={"User-Agent": "metaculus-bot"})
+    for wait in (1, 3, 8, 0):
+        answer = requests.get(url, params=query, timeout=20, headers={"User-Agent": "metaculus-bot"})
+        if answer.status_code != 429 or not wait:
+            break
+        time.sleep(wait)
     answer.raise_for_status()
     return answer.json()
 
@@ -104,6 +109,7 @@ def kalshi(words, events=[]):  # noqa: B006, the list is kept on purpose so that
             page = ask(address, status="open", limit=200, **({"cursor": cursor} if cursor else {}))
             found += page["events"]
             cursor = page.get("cursor")
+            time.sleep(0.3)
             if not cursor:
                 break
         events += found
@@ -141,7 +147,9 @@ def markets(words):
         try:
             lines += site(words)
         except (requests.RequestException, KeyError, ValueError, TypeError) as error:
-            lines.append(f"{site.__name__} did not answer ({type(error).__name__}).")
+            lines.append(
+                f"{site.__name__} did not answer ({type(error).__name__} {getattr(getattr(error, 'response', None), 'status_code', '')})."
+            )
     head = (
         "Check whether a market has the same rules and the same day as the question before you use it. Real money and "
         "much trade make a price strong evidence, play money and little trade make it weak.\n"

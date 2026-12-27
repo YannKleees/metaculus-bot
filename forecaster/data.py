@@ -47,7 +47,7 @@ def spread(past, end):
     if gap <= 1:
         steps = (
             len(pd.date_range(past.index[-1], end)) - 1
-            if past.index[-300:].dayofweek.max() > 4
+            if past.index[-300:].day_of_week.max() > 4
             else len(pd.bdate_range(past.index[-1], end)) - 1
         )
     else:
