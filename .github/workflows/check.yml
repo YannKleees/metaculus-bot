@@ -107,3 +107,15 @@ jobs:
               print(f"== {name} {values} {time.time() - start:.0f} s, {len(text)} characters")
               print("\n".join(x for x in text.splitlines() if "kalshi" in x.lower() or "work" in x or "answer" in x) or text[:300])
           P
+      - name: Does Claude accept the tools and the instructions? Counting tokens is free.
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
+        run: |
+          python - <<'P'
+          import anthropic
+          from forecaster import bot, data
+          prompt = bot.ASK.format(today="today", text=bot.describe(bot.EXAMPLE), form=bot.FORMS["numeric"])
+          tools = [{"name": name, **about} for name, (_, about) in data.TOOLS.items()]
+          count = anthropic.Anthropic().messages.count_tokens(model=bot.MODEL, messages=[{"role": "user", "content": prompt}], tools=tools)
+          print("accepted, tokens of the start:", count.input_tokens)
+          P
