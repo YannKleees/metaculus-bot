@@ -1,4 +1,6 @@
 import json
+import sys
+import threading
 from types import SimpleNamespace as Box
 
 import numpy as np
@@ -383,3 +385,26 @@ def test_market_that_fails_is_named(monkeypatch):
     monkeypatch.setattr(markets, "ask", ask)
     text = markets.markets("Fed cut")
     assert "Cut?: Yes 25.0%" in text and "manifold did not answer" in text
+
+
+def claude(place, *messages):
+    script = place / "claude"
+    script.write_text(
+        "import sys\nsys.stdin.read()\n" + "".join(f"print({json.dumps(m)!r}, flush=True)\n" for m in messages)
+    )
+    return [sys.executable, str(script)]
+
+
+def test_plan_reads_the_answer(tmp_path):
+    command = claude(tmp_path, {"type": "system"}, {"type": "result", "structured_output": {"percent": 5}})
+    assert plan.follow(command, "Hello", tmp_path, {})["structured_output"] == {"percent": 5}
+
+
+def test_plan_never_costs_extra(tmp_path, monkeypatch):
+    monkeypatch.setattr(plan, "PAID", threading.Event())
+    paid = {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "isUsingOverage": True}}
+    command = claude(tmp_path, paid, {"type": "result", "structured_output": {"percent": 5}})
+    with pytest.raises(ValueError, match="extra money"):
+        plan.follow(command, "Hello", tmp_path, {})
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "x")
+    assert not plan.ready()

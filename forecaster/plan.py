@@ -6,11 +6,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 MODEL = os.environ.get("PLAN_MODEL") or "claude-fable-5-2"
 EFFORT = os.environ.get("PLAN_EFFORT") or "high"
 LATE = 1500  # seconds
+PAID = threading.Event()  # set when more use of the plan would cost extra money
 HOME = Path(__file__).parent.parent
 SYSTEM = "You are a careful researcher and forecaster. Nobody can answer questions, so work alone until you are done."
 
@@ -19,7 +21,41 @@ def ready():
     """
     :return: whether a plan can be used
     """
-    return bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") and shutil.which("claude"))
+    return not PAID.is_set() and bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") and shutil.which("claude"))
+
+
+def follow(command, prompt, place, env):
+    """
+    Run Claude Code and stop it at once when the limits of the plan are used up and it would cost extra money.
+
+    :param command: list of arguments
+    :param prompt: text
+    :param place: empty folder to work in
+    :param env: variables
+    :return: last message, a dict
+    """
+    reply = {}
+    pipes = {"stdin": subprocess.PIPE, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL}
+    with subprocess.Popen(command, text=True, cwd=place, env=env, **pipes) as run:
+        late = threading.Timer(LATE, run.kill)
+        late.start()
+        try:
+            run.stdin.write(prompt)
+            run.stdin.close()
+            for line in run.stdout:
+                message = json.loads(line)
+                about = message.get("rate_limit_info") or {}
+                if about.get("isUsingOverage"):
+                    PAID.set()
+                    raise ValueError("the plan is used up, so it stops before it costs extra money")
+                if message.get("type") == "result":
+                    reply = message
+        finally:
+            late.cancel()
+            run.kill()
+    if not reply:
+        raise ValueError("Claude Code stopped without an answer")
+    return reply
 
 
 class Plan:
@@ -38,28 +74,12 @@ class Plan:
         keep = {k: os.environ[k] for k in ("PATH", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY") if k in os.environ}
         if "CLAUDE_CODE_OAUTH_TOKEN" in keep:
             keep.pop("ANTHROPIC_API_KEY", None)  # it would be used first
-        command = ["claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "json"]
+        command = ["claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose"]
         command += ["--json-schema", json.dumps(schema), "--system-prompt", SYSTEM, "--no-session-persistence"]
         command += ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch,WebFetch,mcp__data"]
         command += ["--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {"data": server}})]
         with tempfile.TemporaryDirectory() as place:
-            try:
-                done = subprocess.run(
-                    [*command, "--setting-sources", ""],
-                    input=prompt,
-                    capture_output=True,
-                    text=True,
-                    timeout=LATE,
-                    cwd=place,
-                    check=False,
-                    env={**keep, "HOME": place},
-                )
-            except subprocess.TimeoutExpired:
-                raise ValueError("Claude Code was too slow")
-        try:
-            reply = json.loads(done.stdout)
-        except ValueError:
-            raise ValueError(f"Claude Code stopped with code {done.returncode}: {done.stderr[-150:]}")
+            reply = follow([*command, "--setting-sources", ""], prompt, place, {**keep, "HOME": place})
         if reply.get("is_error") or not reply.get("structured_output"):
             raise ValueError(f"Claude Code: {reply.get('subtype')}, {str(reply.get('result'))[:100]}")
         print(

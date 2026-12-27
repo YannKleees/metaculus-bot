@@ -82,6 +82,17 @@ jobs:
           keys = {"product": {"type": "number"}, "close": {"type": "number"}, "title": {"type": "string"}}
           print(plan.Plan().ask("", text, {"type": "object", "properties": keys, "required": list(keys), "additionalProperties": False}))
           P
+      - name: Is paid extra use switched on for the plan?
+        if: env.TOKEN == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          echo "Say hi." | claude -p --model claude-haiku-5-5 --tools "" --output-format stream-json --verbose --setting-sources "" | python -c '
+          import json, sys
+          for line in sys.stdin:
+              about = json.loads(line).get("rate_limit_info")
+              if about: print("limits:", {k: about.get(k) for k in ("status", "rateLimitType", "isUsingOverage", "overageStatus", "overageDisabledReason")})
+          '
       - name: One whole sample forecast on the plan
         if: env.TOKEN == 'true'
         env:
