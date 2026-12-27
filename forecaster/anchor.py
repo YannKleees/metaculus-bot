@@ -2,6 +2,7 @@
 
 import io
 
+import anthropic
 import numpy as np
 import pandas as pd
 import requests
@@ -18,7 +19,8 @@ SCHEMA = {
     "required": ["source", "symbol", "end"],
     "additionalProperties": False,
 }
-FIND = """Does the answer to this question depend directly on the future value of one market price or one FRED series?
+FIND = """Today is {today}. Does the answer to this question depend directly on the future value of one market price or one
+FRED series?
 If so, give the source (yahoo or fred), its exact symbol (for example NVDA, ^GSPC, CL=F, EURUSD=X, BTC-USD, DGS10)
 and the date of the value that decides the question as YYYY-MM-DD. If not, or if you are unsure, answer none.
 
@@ -90,15 +92,23 @@ def anchor(mind, text):
     :return: text for the prompt, empty when no series fits
     """
     try:
-        plan = mind.ask("claude-haiku-5-5", FIND.format(text=text), SCHEMA, effort="low", tokens=3000)
+        plan = mind.ask(
+            "claude-haiku-5-5",
+            FIND.format(text=text, today=f"{pd.Timestamp.now():%Y-%m-%d}"),
+            SCHEMA,
+            effort="low",
+            tokens=3000,
+        )
         if plan["source"] == "none":
             return ""
         past, end = history(plan["source"], plan["symbol"]), pd.Timestamp(plan["end"])
         if end <= past.index[-1]:
             return ""
         levels, steps = spread(past, end)
-    except (requests.RequestException, KeyError, ValueError, TypeError, IndexError):
+    except (requests.RequestException, KeyError, ValueError, TypeError, IndexError, anthropic.APIError) as error:
+        print("no statistics:", type(error).__name__)
         return ""  # the forecasters can work without it
+    print("statistics found")
     last = "\n".join(f"{day:%Y-%m-%d}: {v:.6g}" for day, v in past.tail(8).items())
     rows = "\n".join(f"{k}%: {v:.6g}" for k, v in levels.items())
     return f"""
