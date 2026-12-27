@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forecaster import bot, data, metaculus, mind, shape
+from forecaster import bot, data, metaculus, mind, plan, shape, tools
 
 
 def ask(kind="numeric", low=0.0, high=100.0, n=200, open_low=False, open_high=True, **more):
@@ -298,3 +298,27 @@ def test_waiting_ends_after_the_last_page(monkeypatch):
     monkeypatch.setattr(metaculus, "call", call)
     assert metaculus.waiting("minibench") == []
     assert pages == [0, 100]
+
+
+def test_plan_and_credit_work_together(monkeypatch):
+    first, second = Fake({"percent": 20}), Fake({"percent": 24}, {"percent": 90})
+    monkeypatch.setattr(plan, "ready", lambda: True)
+    monkeypatch.setattr(plan, "Plan", lambda: first)
+    result, _ = bot.forecast(second, ask("binary"))
+    assert 0.2 < result["probability_yes"] < 0.24
+    assert (first.calls, second.calls) == (1, 1)
+
+
+def test_plan_may_fail(monkeypatch):
+    monkeypatch.setattr(plan, "ready", lambda: True)
+    monkeypatch.setattr(plan, "Plan", lambda: Fake(ValueError("limit reached")))
+    fake = Fake({"percent": 20}, {"percent": 22})
+    bot.forecast(fake, ask("binary"))
+    assert fake.calls == 2
+
+
+def test_tools_for_claude_code():
+    names = [t["name"] for t in tools.answer({"method": "tools/list"})["tools"]]
+    assert names == ["python", "get_series", "get_weather"]
+    ask = {"method": "tools/call", "params": {"name": "get_series", "arguments": {}}}
+    assert "did not work" in tools.answer(ask)["content"][0]["text"]

@@ -38,6 +38,10 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -q -r requirements.txt
+      - name: Install Claude Code when there is a plan
+        run: if $PLAN; then npm install -g --silent @anthropic-ai/claude-code@2.1.358; fi
+        env:
+          PLAN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
       - run: echo "BEGAN=$(date +%s)" >> $GITHUB_ENV
       - name: Test once
         if: github.event_name == 'workflow_dispatch'
@@ -49,6 +53,7 @@ jobs:
           MONEY: ${{ inputs.spend }}
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - name: Keep looking
         if: github.event_name == 'schedule'
         run: python -m forecaster.bot $TOURNAMENTS --minutes 55 --spend ${SPEND:-15}
@@ -57,6 +62,7 @@ jobs:
           SPEND: ${{ vars.SPEND }}
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - name: Start the next run
         # The schedule of GitHub is not reliable. A run that broke early does not start another one.
         if: always() && !cancelled() && (github.event_name == 'schedule' || inputs.minutes != '0')

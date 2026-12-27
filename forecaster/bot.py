@@ -9,7 +9,7 @@ from itertools import combinations
 
 import anthropic
 
-from . import metaculus, shape
+from . import metaculus, plan, shape
 from .data import LEVELS
 from .mind import Broke, Mind
 
@@ -204,14 +204,17 @@ def forecast(mind, question):
     """
     today = f"{datetime.datetime.now(datetime.UTC):%A, %d %B %Y, %H:%M}"
     prompt = ASK.format(today=today, text=describe(question), form=FORMS[form(question)])
-    done = []
-    for _ in range(RUNS):
+    minds = [plan.Plan(), mind] if plan.ready() else [mind]
+    with ThreadPoolExecutor(2) as pool:
+        done = [r for r in pool.map(lambda m: opinion(m, question, prompt), minds) if r]
+    for tries in range(1, RUNS):
         if len(done) > 1 and not apart(question, [a for a, _ in done]):
             break
+        if done and mind.spent * (tries + 1) / tries > ENOUGH:  # another one would be too expensive
+            break
         review = REVIEW.format(reasons=comment([r for _, r in done])) if len(done) > 1 else ""
-        before = mind.spent
         done += [r for r in [opinion(mind, question, prompt + review)] if r]
-        if done and 2 * mind.spent - before > ENOUGH:  # another one would be too expensive
+        if review:
             break
     answers, reasons = [a for a, _ in done], [r for _, r in done]
     if not answers:
@@ -223,7 +226,7 @@ def opinion(mind, question, prompt):
     """
     Forecast of a single agent.
 
-    :param mind: Mind
+    :param mind: Mind or Plan
     :param question: question from the API
     :param prompt: full instructions
     :return: result of ``read`` and the reasoning, or None when it failed
