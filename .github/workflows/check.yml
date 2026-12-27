@@ -1,0 +1,28 @@
+name: Check key
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Try both ways to sign in, show only the result
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
+        run: |
+          python3 - <<'P'
+          import os, urllib.error, urllib.request
+          key = os.environ["KEY"]
+          print("saved:", bool(key), "| spaces or line breaks:", key != key.strip() or " " in key or "\n" in key)
+          print("starts like an API key:", key.strip().startswith("sk-ant-api"), "| starts with sk-ant:", key.strip().startswith("sk-ant-"))
+          for name, head in (("x-api-key", {"x-api-key": key.strip()}), ("bearer", {"authorization": "Bearer " + key.strip()})):
+              ask = urllib.request.Request("https://api.anthropic.com/v1/models", headers={**head, "anthropic-version": "2023-06-01"})
+              try:
+                  print(name, urllib.request.urlopen(ask).status)
+              except urllib.error.HTTPError as error:
+                  print(name, error.code)
+          P
