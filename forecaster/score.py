@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import metaculus, shape
+from . import learn, metaculus, shape
 
 PLACE = Path("results")
 BOT = "Yannkleees-bot"
@@ -36,6 +36,7 @@ def rows(tournament):
                         "forecast": shape.told(q),
                         "result": str(q["resolution"]),
                         "points": round(points, 1),
+                        "surprise": learn.surprise(q),
                     }
                 )
         if len(page) < 100:
@@ -67,6 +68,9 @@ def main():
     df = pd.DataFrame([row for t in ids for row in rows(t)])
     text = ["# Results", "", "Points are the spot peer score of Metaculus. Zero is as good as the average bot.", ""]
     text += [f"- Tournament {t}: {place(t)}" for t in ids]
+    text.append(
+        f"- Ranges are widened by the factor {learn.width(df.to_dict('records')):.2f}, learned from these results"
+    )
     if len(df):
         kinds = df.groupby("type").points.agg(["count", "mean", "sum", "min"]).round(1).reset_index()
         text += ["", "| type | questions | mean | sum | worst |", "|---|---|---|---|---|"]

@@ -8,7 +8,7 @@ import pandas as pd
 import pytest
 import requests
 
-from forecaster import bot, data, markets, metaculus, mind, pages, plan, score, shape, tools
+from forecaster import bot, data, learn, markets, metaculus, mind, pages, plan, score, shape, tools
 
 
 def ask(kind="numeric", low=0.0, high=100.0, n=200, open_low=False, open_high=True, **more):
@@ -526,3 +526,35 @@ def test_results_only_show_resolved_questions(monkeypatch, tmp_path):
     text = (tmp_path / "results/README.md").read_text()
     assert "| 12.3 | Snow? | 80% yes | yes |" in text and "rank 3 of 1, 12 points, not final" in text
     assert {a["statuses"] for a in asked if a} == {"resolved"}
+
+
+def test_width_learns_slowly():
+    assert learn.width([]) == pytest.approx(1.15)
+    assert learn.width([{"surprise": None}] * 50) == pytest.approx(1.15)
+    rng = np.random.default_rng(0)
+    good = [{"surprise": s} for s in rng.normal(size=400)]
+    narrow = [{"surprise": s} for s in np.clip(1.5 * rng.normal(size=400), -2.4, 2.4)]
+    assert 1.05 < learn.width(good) < 1.25
+    assert learn.width(narrow) > 1.35
+    assert learn.width(narrow[:5]) < 1.25  # a few bad results change little
+
+
+def test_surprise():
+    def resolved(result, kind="numeric", **more):
+        q = {**ask(kind, **more), "resolution": result}
+        return learn.surprise({**q, "my_forecasts": {"latest": {"forecast_values": list(np.linspace(0, 0.9, 201))}}})
+
+    assert resolved("0") == pytest.approx(-2.409, abs=0.01)
+    assert abs(resolved("55.5")) < 0.01
+    assert resolved("above_upper_bound") > 1.6
+    assert resolved("yes", kind="binary") is None
+    assert resolved("2026-06-01T00:00:00Z", kind="date", low=1653782400, high=1811462400) > 0
+
+
+def test_results_of_earlier_rounds_are_remembered(monkeypatch):
+    monkeypatch.setattr(metaculus, "related", lambda *a: [])
+    row = {"title": "Snow depth at Minneapolis airport?", "forecast": "80% yes", "result": "no", "points": -40.0}
+    rest = [{**row, "title": f"Entirely different{i} thing{i}?"} for i in range(60)]
+    monkeypatch.setattr(learn, "past", lambda: [row, *rest])
+    text = bot.memory("minibench", {**post(1), "title": "Snowfall at Minneapolis airport?"})
+    assert "Result: no, -40 points" in text and "different" not in text

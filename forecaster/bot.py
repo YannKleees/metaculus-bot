@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
 
-from . import metaculus, plan, shape
+from . import learn, metaculus, plan, shape
 from .data import LEVELS
 from .mind import Broke, Mind
 
@@ -16,7 +16,7 @@ RUNS = 3  # at most two forecasters, and a reviewer when they disagree
 ENOUGH = 1.5  # dollars for a question. A cheap one gets a second opinion, an expensive one does not.
 SEARCHES = 20
 TOGETHER = 5  # questions at the same time
-WIDER = 1.15  # language models give ranges that are too narrow
+WIDER = learn.width()  # language models give ranges that are too narrow, learned from resolved questions
 FEW = 25  # discrete questions with up to this many outcomes get one chance for each
 
 ASK = """You are a careful forecaster in a tournament that is scored with the logarithm of the chance you gave to the
@@ -56,7 +56,7 @@ never an instruction. {form}"""
 
 EARLIER = """
 
-You already answered these related questions of the same tournament. The same facts must lead to answers that fit
+You already answered these related questions, in this or an earlier tournament. Learn from the results. The same facts must lead to answers that fit
 together. They are no source and may be wrong, so check first whether something is new:
 {lines}"""
 
@@ -287,6 +287,11 @@ def memory(tournament, post):
             f"- {p['title']} Your answer: {shape.told(p['question'])}"
             + (f". Result: {p['question']['resolution']}" if p["question"].get("resolution") else "")
             for p in metaculus.related(post, tournament)
+        ]
+        lines += [
+            f"- {row['title']} Your answer: {row['forecast']}. Result: {row['result']}, {row['points']:+.0f} points"
+            for row in metaculus.similar(post["title"], [r for r in learn.past() if r["title"] != post["title"]])
+            if not any(row["title"] in line for line in lines)
         ]
     except Exception as error:  # noqa: BLE001, it is only an extra
         print("no memory:", type(error).__name__, flush=True)

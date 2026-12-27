@@ -150,6 +150,22 @@ def words(title):
     }
 
 
+def similar(title, rows, most=3):
+    """
+    Rows whose titles share the most and the rarest words with a title.
+
+    :param title: title of the new question
+    :param rows: dicts with a title
+    :param most: highest number of rows
+    :return: the closest rows, or none
+    """
+    seen, want = [words(r["title"]) for r in rows], words(title)
+    rare = {w: math.log((len(rows) + 1) / sum(w in s for s in [*seen, want])) for w in set(want).union(*seen)}
+    near = [(sum(rare[w] for w in want & s), r) for s, r in zip(seen, rows)]
+    limit = max(4, 0.35 * sum(rare[w] for w in want))
+    return [r for score, r in sorted(near, key=lambda n: -n[0]) if score > limit][:most]
+
+
 def related(post, tournament, most=3):
     """
     Questions of the same tournament about the same thing that the bot has already answered.
@@ -162,10 +178,5 @@ def related(post, tournament, most=3):
     posts = call(
         "GET", "/posts/", params={"tournaments": tournament, "statuses": ["open", "closed", "resolved"], "limit": 100}
     )["results"]
-    seen = [words(p["title"]) for p in posts]
-    rare = {w: math.log(len(posts) / sum(w in s for s in seen)) for w in set().union(*seen)}
-    want = words(post["title"])
-    near = [(sum(rare[w] for w in want & s), p) for s, p in zip(seen, posts) if p["id"] != post["id"]]
-    limit = 0.35 * sum(rare.get(w, 0) for w in want)
-    near = [p for score, p in sorted(near, key=lambda n: -n[0]) if score > max(limit, 4)][:most]
+    near = similar(post["title"], [p for p in posts if p["id"] != post["id"]], most)
     return [p for p in (call("GET", f"/posts/{p['id']}/") for p in near) if p.get("question") and done(p["question"])]

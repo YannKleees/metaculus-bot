@@ -8,7 +8,7 @@ A bot that forecasts real events for the [Metaculus FutureEval tournament](https
 4. **Combine.** Average the answers, widen narrow ranges a little and never go below 2% or above 98%.
 5. **Send.** One forecast and one private comment for each question. Nobody changes a forecast by hand.
 
-The bot also shows its agents what it said about related questions of the same tournament, so that its answers fit together. Results of resolved questions are saved in [results](results) once a day.
+The bot also shows its agents what it said about related questions of the same tournament, so that its answers fit together. Results of resolved questions are saved in [results](results) once a day. The bot learns from them by itself: it sees how similar questions ended, and it makes its ranges wider or narrower. One round changes little, because luck is large.
 
 ## Set up
 
