@@ -285,3 +285,15 @@ def test_tool_calls_are_answered(monkeypatch):
     monkeypatch.setattr(one.client.messages, "stream", lambda **more: Stream(**more))
     assert one.ask("claude-opus-5-6", "Hi", {"type": "object"}, searches=2) == {"percent": 5}
     assert seen[1][2]["content"][0]["tool_use_id"] == "a"
+
+
+def test_waiting_ends_after_the_last_page(monkeypatch):
+    pages = []
+
+    def call(method, path, params):
+        pages.append(params["offset"])
+        return {"results": [{"id": 1}] * (100 if params["offset"] == 0 else 3), "next": "always there"}
+
+    monkeypatch.setattr(metaculus, "call", call)
+    assert metaculus.waiting("minibench") == []
+    assert pages == [0, 100]

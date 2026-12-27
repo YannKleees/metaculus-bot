@@ -51,7 +51,7 @@ def waiting(tournament):
             },
         )
         posts += page["results"]
-        if not page.get("next"):
+        if len(page["results"]) < 100:  # "next" is filled in even after the last page
             break
         offset += 100
     now = datetime.now(UTC).isoformat()
