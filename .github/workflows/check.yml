@@ -143,3 +143,13 @@ jobs:
           count = anthropic.Anthropic().messages.count_tokens(model=bot.MODEL, messages=[{"role": "user", "content": prompt}], tools=tools)
           print("accepted, tokens of the start:", count.input_tokens)
           P
+      - name: Real browser
+        run: |
+          python - <<'P'
+          import time
+          from forecaster import data
+          for url in ("https://example.com", "https://quotes.toscrape.com/js/", "https://openrouter.ai/rankings", "https://lmarena.ai/leaderboard"):
+              start = time.time()
+              text = data.run("get_table", {"url": url, "browser": True})
+              print(f"== {url} {time.time() - start:.0f} s, {len(text)} characters:", text[:250].replace("\n", " | "))
+          P

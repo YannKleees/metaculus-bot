@@ -290,6 +290,10 @@ TOOLS = {
                     "find": {"type": "string", "description": "only show rows that contain this text"},
                     "column": {"type": "string", "description": "exact name of a column with numbers"},
                     "steps": {"type": "integer", "description": "rows between the last known value and the answer"},
+                    "browser": {
+                        "type": "boolean",
+                        "description": "open the page in a real browser, only when numbers are missing without it",
+                    },
                 },
                 "required": ["url"],
             },
@@ -299,7 +303,7 @@ TOOLS = {
         markets,
         {
             "description": "Prices of open prediction markets (Polymarket, Kalshi, Manifold) about an event. Use it for "
-            "elections, politics, central banks, sports, awards, company news and other public events.",
+            "elections, politics, central banks, sports (search for both teams), awards, company news and other public events.",
             "input_schema": {
                 "type": "object",
                 "properties": {"words": {"type": "string", "description": "two to four words about the event"}},

@@ -464,3 +464,10 @@ def test_options_in_another_order():
 def test_paid_answer_is_sent_when_the_money_is_gone():
     fake = Fake({"percent": 30}, mind.Broke("spent"))
     assert bot.forecast(fake, ask("binary"))[0]["probability_yes"] == pytest.approx(0.3)
+
+
+def test_browser_only_when_asked(monkeypatch):
+    monkeypatch.setattr(pages, "load", lambda url: (b"<p>empty</p>", "text/html"))
+    monkeypatch.setattr(pages, "browse", lambda url: b"<table><tr><th>A</th></tr><tr><td>7</td></tr></table>")
+    assert "7" not in pages.table("https://x.org")
+    assert "7" in pages.table("https://x.org", browser=True)

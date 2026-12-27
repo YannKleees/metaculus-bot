@@ -3,8 +3,12 @@
 import io
 import ipaddress
 import json
+import os
 import re
+import shutil
 import socket
+import subprocess
+import tempfile
 from urllib.parse import urljoin, urlsplit
 
 import lxml.html
@@ -25,12 +29,7 @@ def load(url):
     :return: bytes and the type that the server names
     """
     for _ in range(5):
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or not parts.hostname:
-            raise ValueError("only http and https")
-        for found in socket.getaddrinfo(parts.hostname, None):
-            if not ipaddress.ip_address(found[4][0]).is_global:
-                raise ValueError("not a public address")
+        public(url)
         with requests.get(url, headers=AGENT, timeout=30, stream=True, allow_redirects=False) as answer:
             if answer.is_redirect:
                 url = urljoin(url, answer.headers["location"])
@@ -43,6 +42,42 @@ def load(url):
                     raise ValueError("file too large")
             return body, answer.headers.get("content-type", "").lower()
     raise ValueError("too many redirects")
+
+
+def public(url):
+    """
+    Refuse addresses inside the own network.
+
+    :param url: address
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise ValueError("only http and https")
+    for found in socket.getaddrinfo(parts.hostname, None):
+        if not ipaddress.ip_address(found[4][0]).is_global:
+            raise ValueError("not a public address")
+
+
+def browse(url):
+    """
+    Open a page in a real browser, for pages that only fill in their numbers with a script.
+
+    :param url: address
+    :return: bytes of the finished page
+    """
+    public(url)
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    if not chrome:
+        raise ValueError("there is no browser here")
+    with tempfile.TemporaryDirectory() as home:
+        command = [chrome, "--headless=new", "--disable-gpu", f"--user-data-dir={home}", "--timeout=25000"]
+        command += ["--virtual-time-budget=15000", f"--user-agent={AGENT['User-Agent']}", "--dump-dom", url]
+        done = subprocess.run(  # the browser gets no keys
+            command, capture_output=True, timeout=60, check=False, env={"PATH": os.environ["PATH"], "HOME": home}
+        )
+    if len(done.stdout) < 200:
+        raise ValueError("the browser showed nothing")
+    return done.stdout[:SIZE]
 
 
 def lists(thing):
@@ -149,7 +184,7 @@ def moves(df, column, steps):
     )
 
 
-def table(url, number=None, find="", column="", steps=1):
+def table(url, number=None, find="", column="", steps=1, browser=False):
     """
     Show the tables of a page or one of them. Without a table it shows the text.
 
@@ -158,9 +193,10 @@ def table(url, number=None, find="", column="", steps=1):
     :param find: only rows that contain this text
     :param column: column to count moves in
     :param steps: rows between the last known value and the answer
+    :param browser: open the page in a real browser first
     :return: text
     """
-    body, kind = load(url)
+    body, kind = (browse(url), "text/html") if browser else load(url)
     if body[:4] == b"%PDF":
         return plain(body, find)
     try:
