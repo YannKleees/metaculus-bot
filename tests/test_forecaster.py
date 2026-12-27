@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forecaster import anchor, bot, metaculus, mind, shape
+from forecaster import bot, data, metaculus, mind, shape
 
 
 def ask(kind="numeric", low=0.0, high=100.0, n=200, open_low=False, open_high=True, **more):
@@ -42,19 +42,19 @@ def allowed(cdf, question):
 @pytest.mark.parametrize("middle,width", [(50, 10), (0.2, 0.1), (99.9, 3), (-40, 5), (400, 20), (50, 0), (50, 1e-6)])
 def test_every_distribution_is_valid(open_low, open_high, middle, width):
     question = ask(open_low=open_low, open_high=open_high)
-    levels = {k: middle + width * (k - 50) / 50 for k in anchor.LEVELS}
+    levels = {k: middle + width * (k - 50) / 50 for k in data.LEVELS}
     allowed(shape.numeric(question, [levels, levels]), question)
 
 
 def test_mass_near_a_closed_bound_stays():
     question = ask()
-    cdf = shape.numeric(question, [dict(zip(anchor.LEVELS, np.linspace(0.1, 2.5, 11)))])
+    cdf = shape.numeric(question, [dict(zip(data.LEVELS, np.linspace(0.1, 2.5, 11)))])
     assert cdf[5] > 0.8
 
 
 def test_median_is_kept():
     question = ask()
-    cdf = shape.numeric(question, [dict(zip(anchor.LEVELS, np.linspace(20, 60, 11)))])
+    cdf = shape.numeric(question, [dict(zip(data.LEVELS, np.linspace(20, 60, 11)))])
     assert np.interp(0.5, cdf, shape.grid(question)) == pytest.approx(40, abs=1)
 
 
@@ -95,7 +95,7 @@ def test_spread_is_honest():
     for _ in range(300):
         values = 100 * np.exp(np.cumsum(rng.normal(0, 0.02, 510)))
         days = pd.bdate_range("2024-01-01", periods=510)
-        levels, steps = anchor.spread(pd.Series(values[:500], days[:500]), days[-1])
+        levels, steps = data.spread(pd.Series(values[:500], days[:500]), days[-1])
         assert steps == 10
         inside.append(levels[10] < values[-1] < levels[90])
     assert 0.74 < np.mean(inside) < 0.86
@@ -112,9 +112,8 @@ class Fake:
 
     def ask(self, model, prompt, schema=None, **more):
         self.spent += self.cost
-        if "haiku" in model:
-            return {"source": "none", "symbol": "", "end": ""}
         self.calls += 1
+        self.prompt = prompt
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -130,10 +129,11 @@ def test_third_opinion_only_when_needed():
     fake = Fake({"percent": 20}, {"percent": 60}, {"percent": 50})
     bot.forecast(fake, question)
     assert fake.calls == 3
+    assert "You are the reviewer" in fake.prompt and "percent 60" in fake.prompt
 
 
 def test_expensive_question_stops():
-    fake = Fake({"percent": 20}, {"percent": 60}, cost=1)
+    fake = Fake({"percent": 20}, {"percent": 60}, cost=2)
     assert bot.forecast(fake, ask("binary"))[0]["probability_yes"] == 0.2
 
 
@@ -147,7 +147,7 @@ def test_multiple_choice_and_numeric():
     result, _ = bot.forecast(Fake(*[{"o0": 70, "o1": 20, "o2": 10}] * 2), question)
     assert list(result["probability_yes_per_category"]) == ["A", "B", "C"]
     question = ask()
-    answer = {f"p{k}": k / 2 + 10 for k in anchor.LEVELS}
+    answer = {f"p{k}": k / 2 + 10 for k in data.LEVELS}
     result, _ = bot.forecast(Fake(answer, answer), question)
     allowed(result["continuous_cdf"], question)
 
@@ -156,7 +156,7 @@ def test_bad_numbers_are_refused():
     with pytest.raises(ValueError):
         bot.read(ask("binary"), {"reasoning": "", "percent": 140})
     with pytest.raises(ValueError):
-        bot.read(ask(), {"reasoning": "", **{f"p{k}": -k for k in anchor.LEVELS}})
+        bot.read(ask(), {"reasoning": "", **{f"p{k}": -k for k in data.LEVELS}})
 
 
 def post(number, answered=False, kind="binary"):
@@ -238,3 +238,46 @@ def test_cost_and_limit(monkeypatch):
     assert one.spent == pytest.approx(0.004 + 0.02 + 0.002 + 0.03)
     with pytest.raises(mind.Broke):
         one.ask("claude-opus-5-6", "Hello")
+
+
+def test_tools_never_break(monkeypatch):
+    assert "did not work" in data.run("get_series", {"source": "yahoo"})
+    assert "did not work" in data.run("nothing", {})
+    days = pd.bdate_range("2025-01-01", periods=400)
+    monkeypatch.setattr(data, "history", lambda *a: pd.Series(np.linspace(90, 110, 400), days))
+    text = data.run(
+        "get_series", {"source": "yahoo", "symbol": "X", "end": f"{days[-1] + pd.Timedelta(days=14):%Y-%m-%d}"}
+    )
+    assert "50%: 110" in text and "10 steps ahead" in text
+
+
+def test_tool_calls_are_answered(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    usage = Box(
+        input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0, server_tool_use=None
+    )
+    call = Box(type="tool_use", id="a", name="get_series", input={"source": "yahoo"})
+    done = Box(type="text", text='{"percent": 5}')
+    replies = [
+        Box(stop_reason="tool_use", content=[call], container=None, usage=usage),
+        Box(stop_reason="end_turn", content=[done], container=None, usage=usage),
+    ]
+    seen = []
+
+    class Stream:
+        def __init__(self, **more):
+            seen.append(list(more["messages"]))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_final_message(self):
+            return replies.pop(0)
+
+    one = mind.Mind(1)
+    monkeypatch.setattr(one.client.messages, "stream", lambda **more: Stream(**more))
+    assert one.ask("claude-opus-5-6", "Hi", {"type": "object"}, searches=2) == {"percent": 5}
+    assert seen[1][2]["content"][0]["tool_use_id"] == "a"

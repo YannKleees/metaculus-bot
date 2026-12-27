@@ -4,6 +4,8 @@ import json
 
 import anthropic
 
+from . import data
+
 PRICES = {  # dollars for a million tokens: input, output, cache write, cache read
     "claude-opus-5-6": (4, 20, 5, 0.2),
     "claude-sonnet-5-6": (2, 10, 2.5, 0.1),
@@ -38,7 +40,7 @@ class Mind:
         :param model: name of the model
         :param prompt: text
         :param schema: JSON schema when the answer must be structured
-        :param searches: how many web searches are allowed, and as many pages may be opened. Python comes with them.
+        :param searches: how many web searches are allowed, and as many pages may be opened. Python and the data tools come with them.
         :param effort: how long the model may think
         :param tokens: upper limit for thinking and answer
         :return: text, or a dict when there is a schema
@@ -51,9 +53,10 @@ class Mind:
             more["tools"] = [
                 {"type": "web_search_20260318", "name": "web_search", "max_uses": searches},
                 {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": searches, "max_content_tokens": 20000},
+                *({"name": name, **about} for name, (_, about) in data.TOOLS.items()),
             ]
         talk = [{"role": "user", "content": prompt}]
-        for _ in range(8):
+        for _ in range(30):
             total = (self.whole or self).spent
             if total >= self.limit:
                 raise Broke(f"{total:.2f} dollars spent")
@@ -68,11 +71,17 @@ class Mind:
             ) as stream:
                 reply = stream.get_final_message()
             self.pay(model, reply.usage)
-            if reply.stop_reason != "pause_turn":
+            if reply.stop_reason not in ("pause_turn", "tool_use"):
                 break
             if reply.container:
                 more["container"] = reply.container.id
-            talk = [talk[0], {"role": "assistant", "content": reply.content}]
+            talk.append({"role": "assistant", "content": reply.content})
+            calls = [b for b in reply.content if b.type == "tool_use"]
+            if calls:
+                results = [
+                    {"type": "tool_result", "tool_use_id": c.id, "content": data.run(c.name, c.input)} for c in calls
+                ]
+                talk.append({"role": "user", "content": results})
         if reply.stop_reason != "end_turn":
             raise ValueError(f"{model} stopped with {reply.stop_reason}")
         texts = [b.text for b in reply.content if b.type == "text"]
