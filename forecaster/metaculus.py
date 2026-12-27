@@ -60,9 +60,10 @@ def waiting(tournament):
         for p in posts
         if p.get("question")
         and p["question"]["type"] in KINDS
-        and not done(p["question"])
         and (p["question"].get("spot_scoring_time") or "9") > now  # later forecasts do not count
     ]
+    # The list does not show the forecasts of the bot, only the page of each post does.
+    todo = [p for p in todo if not done(call("GET", f"/posts/{p['id']}/")["question"])]
     return sorted(todo, key=lambda p: p["question"].get("scheduled_close_time") or "")
 
 

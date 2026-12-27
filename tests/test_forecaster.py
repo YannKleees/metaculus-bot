@@ -172,7 +172,8 @@ def test_answers_once(monkeypatch):
 
     def call(method, path, **more):
         if path == "/posts/":
-            return {"results": list(posts.values()), "next": None}
+            hidden = [{**p, "question": {**p["question"], "my_forecasts": None}} for p in posts.values()]
+            return {"results": hidden, "next": "always there"}  # like the real list
         if method == "GET":
             return posts[int(path.split("/")[2])]
         sent.append(more["json"])
@@ -197,7 +198,7 @@ def test_too_late_is_skipped(monkeypatch):
     late, soon = post(1), post(2)
     late["question"]["spot_scoring_time"] = "2020-01-01T00:00:00Z"
     soon["question"]["spot_scoring_time"] = "2999-01-01T00:00:00Z"
-    monkeypatch.setattr(metaculus, "call", lambda *a, **k: {"results": [late, soon], "next": None})
+    monkeypatch.setattr(metaculus, "call", lambda way, path, **k: soon if "2" in path else {"results": [late, soon]})
     assert [p["id"] for p in metaculus.waiting("minibench")] == [2]
 
 
