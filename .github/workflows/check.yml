@@ -1,4 +1,4 @@
-name: Check key
+name: Check keys
 
 on: workflow_dispatch
 
@@ -25,4 +25,21 @@ jobs:
                   print(name, urllib.request.urlopen(ask).status)
               except urllib.error.HTTPError as error:
                   print(name, error.code)
+          P
+      - name: Sign in to Metaculus, show only the result
+        env:
+          KEY: ${{ secrets.METACULUS_TOKEN }}
+        run: |
+          python3 - <<'P'
+          import json, os, re, urllib.error, urllib.request
+          key = os.environ["KEY"]
+          print("metaculus length:", len(key), "| only letters and digits:", bool(re.fullmatch(r"[0-9a-zA-Z]+", key)))
+          for path in ("users/me/", "posts/?tournaments=bot-testing-area&limit=1&statuses=open"):
+              ask = urllib.request.Request("https://www.metaculus.com/api/" + path, headers={"Authorization": "Token " + key.strip(), "User-Agent": "metaculus-bot"})
+              try:
+                  with urllib.request.urlopen(ask) as answer:
+                      data = json.load(answer)
+                      print("metaculus", path.split("/")[0], answer.status, "| bot:", data.get("is_bot"), "| results:", len(data.get("results", [])))
+              except urllib.error.HTTPError as error:
+                  print("metaculus", path.split("/")[0], error.code, error.read()[:150])
           P
