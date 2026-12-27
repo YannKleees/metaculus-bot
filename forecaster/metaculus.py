@@ -20,7 +20,7 @@ def call(method, path, **more):
     :return: decoded answer
     """
     head = {"Authorization": f"Token {os.environ['METACULUS_TOKEN']}"}
-    for again in (5, 20, 0):
+    for again in (5, 20, 0) if method == "GET" else (0,):
         answer = requests.request(method, API + path, headers=head, timeout=60, **more)
         if answer.status_code not in (429, 502, 503, 504) or not again:
             break
@@ -84,11 +84,17 @@ def send(post, forecast, comment):
     :param comment: reasoning
     :return: whether something was sent
     """
-    if done(call("GET", f"/posts/{post['id']}/")["question"]):
-        return False
     body = {
         "forecasts": [{"question": post["question"]["id"], **forecast}],
         "comments": [{"on_post": post["id"], "text": comment, "is_private": True, "included_forecast": True}],
     }
-    call("POST", "/questions/bulk-forecast-comment/", json=body)
-    return True
+    for wait in (10, 30, 60, 0):
+        try:
+            if done(call("GET", f"/posts/{post['id']}/")["question"]):
+                return wait != 10  # after a failed try, the first one did arrive
+            call("POST", "/questions/bulk-forecast-comment/", json=body)
+            return True
+        except (RuntimeError, OSError):
+            if not wait:
+                raise
+            time.sleep(wait)

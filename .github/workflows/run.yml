@@ -32,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
+      - run: echo "BEGAN=$(date +%s)" >> $GITHUB_ENV
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -39,12 +40,12 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - name: Install Claude Code when there is a plan
-        run: if $PLAN; then npm install -g --silent @anthropic-ai/claude-code@2.1.358; fi
+        run: if $PLAN; then npm install -g --silent @anthropic-ai/claude-code@2.1.358 || true; fi
         env:
           PLAN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
-      - run: echo "BEGAN=$(date +%s)" >> $GITHUB_ENV
       - name: Test once
         if: github.event_name == 'workflow_dispatch'
+        timeout-minutes: 100  # so that the last step still starts the next run
         run: python -m forecaster.bot $TOURNAMENTS --limit $LIMIT --minutes $MINUTES --spend $MONEY
         env:
           TOURNAMENTS: ${{ inputs.tournaments }}
@@ -56,6 +57,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       - name: Keep looking
         if: github.event_name == 'schedule'
+        timeout-minutes: 100
         run: python -m forecaster.bot $TOURNAMENTS --minutes 55 --spend ${SPEND:-15}
         env:
           TOURNAMENTS: minibench 33232  # 33232 is the Spring 2027 season

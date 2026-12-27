@@ -1,6 +1,7 @@
 """Ask Claude for research and for forecasts, and keep track of the cost."""
 
 import json
+import threading
 import time
 
 import anthropic
@@ -73,10 +74,17 @@ class Mind:
                 cache_control={"type": "ephemeral"},
                 **more,
             ) as stream:
-                for _ in stream:
-                    if time.monotonic() - start > LATE:
-                        raise TimeoutError("too slow")
-                reply = stream.get_final_message()
+                late = threading.Timer(
+                    max(0, LATE - (time.monotonic() - start)), lambda: stream.close()
+                )  # pings are not events
+                late.start()
+                try:
+                    for _ in stream:
+                        if time.monotonic() - start > LATE:
+                            raise TimeoutError("too slow")
+                    reply = stream.get_final_message()
+                finally:
+                    late.cancel()
             cost += self.pay(model, reply.usage)
             took = time.monotonic() - start
             print(f"  {took:.0f} s, {cost:.2f} dollars, {reply.stop_reason}", flush=True)

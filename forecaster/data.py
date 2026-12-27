@@ -1,7 +1,6 @@
 """Data the forecasters can ask for: prices, economic series and weather, each with what usually happens."""
 
 import io
-from zipfile import BadZipFile
 
 import numpy as np
 import pandas as pd
@@ -250,5 +249,5 @@ def run(name, values):
     """
     try:
         return TOOLS[name][0](**values)
-    except (OSError, LookupError, ValueError, TypeError, AttributeError, BadZipFile) as error:
+    except Exception as error:  # noqa: BLE001, nothing may stop the run
         return f"This did not work ({type(error).__name__}: {str(error)[:200]}). Check the arguments or search the web."

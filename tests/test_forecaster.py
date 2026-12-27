@@ -408,3 +408,52 @@ def test_plan_never_costs_extra(tmp_path, monkeypatch):
         plan.follow(command, "Hello", tmp_path, {})
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "x")
     assert not plan.ready()
+
+
+def test_page_without_a_table_is_no_problem(monkeypatch):
+    monkeypatch.setattr(pages, "load", lambda url: (b"<html><p>No numbers here</p></html>", "text/html"))
+    assert "did not work" in data.run("get_table", {"url": "https://x.org"})
+
+
+def test_nothing_unexpected_stops_the_run(monkeypatch):
+    monkeypatch.setattr(metaculus, "waiting", lambda name: [post(1), post(2)])
+    failed = {}
+    bot.once(Fake(*[ImportError("missing")] * 9), ["minibench"], False, failed)
+    assert failed == {1: 1, 2: 1}
+
+
+def test_forecast_survives_a_broken_connection(monkeypatch):
+    sent, broken = [], [requests.ConnectionError("reset"), RuntimeError("answered 504")]
+
+    def call(method, path, **more):
+        if method == "GET":
+            return post(1, answered=bool(sent))
+        if broken:
+            error = broken.pop(0)
+            if not broken:
+                sent.append(1)  # the second one arrives although the server answers with an error
+            raise error
+        raise AssertionError("sent twice")
+
+    monkeypatch.setattr(metaculus, "call", call)
+    monkeypatch.setattr(metaculus.time, "sleep", lambda s: None)
+    assert metaculus.send(post(1), {"probability_yes": 0.3}, "Because.")
+    assert len(sent) == 1
+
+
+def test_too_little_time_left(monkeypatch):
+    soon = post(1)
+    soon["question"]["scheduled_close_time"] = "2020-01-01T00:00:00Z"
+    fake = Fake({"percent": 30})
+    bot.answer(fake, "minibench", soon, False, {})
+    assert fake.calls == 0
+
+
+def test_options_in_another_order():
+    question = ask("multiple_choice", options=["A", "B", "C"])
+    assert bot.read(question, {"reasoning": "", "o2": 70, "o0": 10, "o1": 20}) == [10, 20, 70]
+
+
+def test_paid_answer_is_sent_when_the_money_is_gone():
+    fake = Fake({"percent": 30}, mind.Broke("spent"))
+    assert bot.forecast(fake, ask("binary"))[0]["probability_yes"] == pytest.approx(0.3)

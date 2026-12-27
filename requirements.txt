@@ -4,3 +4,6 @@ pandas
 requests
 lxml
 openpyxl
+html5lib
+beautifulsoup4
+python-calamine

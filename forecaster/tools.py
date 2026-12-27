@@ -11,7 +11,24 @@ PYTHON = {
     "input_schema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]},
 }
 # Another user without internet and without the variables of this process, so that code cannot read or send a key.
-CAGE = ["sudo", "-n", "unshare", "--net", "--", "sudo", "-n", "-u", "nobody", "env", "-i", "PATH=/usr/bin:/bin"]
+CAGE = [
+    "sudo",
+    "-n",
+    "unshare",
+    "--net",
+    "--",
+    "sudo",
+    "-n",
+    "-u",
+    "nobody",
+    "env",
+    "-i",
+    "PATH=/usr/bin:/bin",
+    "timeout",
+    "-s",
+    "KILL",
+    "110",
+]
 
 
 def python(code):
