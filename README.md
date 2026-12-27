@@ -3,7 +3,7 @@
 A bot that forecasts real events for the [Metaculus FutureEval tournament](https://www.metaculus.com/futureeval/).
 
 1. **Look.** Find open questions that have no forecast yet.
-2. **Think.** A Claude agent works at very high effort. It searches the web, opens the page that decides the question, collects the history and calculates in Python. It can ask for prices, economic series and weather, each with what usually happens. The method follows what [takeoff.watch](https://takeoff.watch/methodology) describes. Some rules in the instructions come from mistakes that [nostreambot](https://github.com/No-Stream/nostreambot-metaculus-bot) measured.
+2. **Think.** A Claude agent works at very high effort. It searches the web, opens the page that decides the question, collects the history and calculates in Python. It can ask for prices, economic series and weather, each with what usually happens, read whole tables from any page and look up prediction markets. The method follows what [takeoff.watch](https://takeoff.watch/methodology) describes. Some rules in the instructions come from mistakes that [nostreambot](https://github.com/No-Stream/nostreambot-metaculus-bot) measured.
 3. **Check.** When the budget of the question allows it, a second agent starts from zero. If the two disagree, a third one reads both answers and checks the facts on which they differ.
 4. **Combine.** Average the answers, widen narrow ranges a little and never go below 2% or above 98%.
 5. **Send.** One forecast and one private comment for each question. Nobody changes a forecast by hand.

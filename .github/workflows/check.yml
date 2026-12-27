@@ -1,6 +1,12 @@
 name: Check keys
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      plan:
+        description: Also try Claude Code, which costs a little
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,6 +50,7 @@ jobs:
                   print("metaculus", path.split("/")[0], error.code, error.read()[:150])
           P
   plan:
+    if: inputs.plan
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -72,4 +79,31 @@ jobs:
           text = "Do three things, each with its tool: 1. compute 12345*6789 with python, 2. call get_series for yahoo ^GSPC until the coming Friday and give the last close, 3. search the web for the title of the page example.com."
           keys = {"product": {"type": "number"}, "close": {"type": "number"}, "title": {"type": "string"}}
           print(plan.Plan().ask("", text, {"type": "object", "properties": keys, "required": list(keys), "additionalProperties": False}))
+          P
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q -r requirements.txt pytest && python -m pytest -q
+      - name: Ask every data source once, without Claude
+        run: |
+          python - <<'P'
+          import time
+          from forecaster import data
+          page = "https://en.wikipedia.org/wiki/List_of_highest-grossing_films"
+          for name, values in (
+              ("get_markets", {"words": "Fed rate cut January"}), ("get_markets", {"words": "Oscars best picture"}),
+              ("get_table", {"url": page, "number": 0, "find": "Avatar"}),
+              ("get_series", {"source": "yahoo", "symbol": "^GSPC", "end": "2027-01-15"}),
+              ("get_series", {"source": "fred", "symbol": "DGS10", "end": "2027-01-15"}),
+              ("get_weather", {"place": "Chicago, United States", "variable": "temperature_2m_max", "start": "2026-12-30", "end": "2027-01-02"}),
+          ):
+              start = time.time()
+              text = data.run(name, values)
+              print(f"== {name} {values} {time.time() - start:.0f} s, {len(text)} characters")
+              print("\n".join(x for x in text.splitlines() if "kalshi" in x.lower() or "work" in x or "answer" in x) or text[:300])
           P

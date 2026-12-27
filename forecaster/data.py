@@ -1,10 +1,14 @@
 """Data the forecasters can ask for: prices, economic series and weather, each with what usually happens."""
 
 import io
+from zipfile import BadZipFile
 
 import numpy as np
 import pandas as pd
 import requests
+
+from .markets import markets
+from .pages import table
 
 LEVELS = (1, 5, 10, 20, 40, 50, 60, 80, 90, 95, 99)
 AGENT = {"User-Agent": "Mozilla/5.0"}
@@ -201,6 +205,38 @@ TOOLS = {
             },
         },
     ),
+    "get_table": (
+        table,
+        {
+            "description": "Read the tables of a web page, or a CSV, JSON or Excel file, completely and without mistakes "
+            "from copying. Without a number it lists the tables of the page. With column and steps it also counts how far "
+            "the numbers moved over that many rows. Use it whenever a source shows its data as a table or offers a "
+            "download, for example Wikipedia, box office, polls, sports or statistics offices.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string"},
+                    "number": {"type": "integer", "description": "which table, from the list"},
+                    "find": {"type": "string", "description": "only show rows that contain this text"},
+                    "column": {"type": "string", "description": "exact name of a column with numbers"},
+                    "steps": {"type": "integer", "description": "rows between the last known value and the answer"},
+                },
+                "required": ["url"],
+            },
+        },
+    ),
+    "get_markets": (
+        markets,
+        {
+            "description": "Prices of open prediction markets (Polymarket, Kalshi, Manifold) about an event. Use it for "
+            "elections, politics, central banks, sports, awards, company news and other public events.",
+            "input_schema": {
+                "type": "object",
+                "properties": {"words": {"type": "string", "description": "two to four words about the event"}},
+                "required": ["words"],
+            },
+        },
+    ),
 }
 
 
@@ -214,5 +250,5 @@ def run(name, values):
     """
     try:
         return TOOLS[name][0](**values)
-    except (requests.RequestException, KeyError, ValueError, TypeError, IndexError) as error:
+    except (OSError, LookupError, ValueError, TypeError, AttributeError, BadZipFile) as error:
         return f"This did not work ({type(error).__name__}: {str(error)[:200]}). Check the arguments or search the web."

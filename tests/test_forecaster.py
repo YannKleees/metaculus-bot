@@ -1,10 +1,12 @@
+import json
 from types import SimpleNamespace as Box
 
 import numpy as np
 import pandas as pd
 import pytest
+import requests
 
-from forecaster import bot, data, metaculus, mind, plan, shape, tools
+from forecaster import bot, data, markets, metaculus, mind, pages, plan, shape, tools
 
 
 def ask(kind="numeric", low=0.0, high=100.0, n=200, open_low=False, open_high=True, **more):
@@ -319,7 +321,7 @@ def test_plan_may_fail(monkeypatch):
 
 def test_tools_for_claude_code():
     names = [t["name"] for t in tools.answer({"method": "tools/list"})["tools"]]
-    assert names == ["python", "get_series", "get_weather"]
+    assert names == ["python", "get_series", "get_weather", "get_table", "get_markets"]
     ask = {"method": "tools/call", "params": {"name": "get_series", "arguments": {}}}
     assert "did not work" in tools.answer(ask)["content"][0]["text"]
 
@@ -347,3 +349,37 @@ def test_date():
     assert cdf[now] < 0.03
     with pytest.raises(ValueError):
         bot.read(question, {**answer, "p1": "2030-01-01"})
+
+
+def test_table_counts_moves(monkeypatch):
+    rows = "\n".join(f"2020-01-{31 - i:02d},${1000 + 10 * (31 - i):,}".replace(",", ";", 1) for i in range(31))
+    monkeypatch.setattr(pages, "load", lambda url: (f"Day;Sales\n{rows}".encode(), "text/csv"))
+    text = data.run("get_table", {"url": "https://x.org/a.csv", "column": "Sales", "steps": 7})
+    assert "31 rows" in text and "oldest first by Day" in text and "50%: 70" in text
+
+
+def test_table_overview_and_size(monkeypatch):
+    page = "<table><tr><th>A</th></tr><tr><td>1</td></tr></table>" * 2
+    monkeypatch.setattr(pages, "load", lambda url: (page.encode(), "text/html"))
+    assert "number of a table" in pages.table("https://x.org")
+    many = json.dumps({"rows": [{"day": i, "value": i * i} for i in range(9000)]}).encode()
+    monkeypatch.setattr(pages, "load", lambda url: (many, "application/json"))
+    text = pages.table("https://x.org")
+    assert len(text) <= pages.ROOM + 500 and "rows left out" in text and "8999,80982001" in text
+
+
+def test_own_network_is_refused():
+    for url in ("http://127.0.0.1/", "http://169.254.169.254/", "file:///etc/passwd"):
+        assert "did not work" in data.run("get_table", {"url": url})
+
+
+def test_market_that_fails_is_named(monkeypatch):
+    def ask(url, **query):
+        if "polymarket" not in url:
+            raise requests.ConnectionError
+        m = {"outcomes": '["Yes", "No"]', "outcomePrices": '["0.25", "0.75"]', "question": "Cut?", "volume": "5000"}
+        return {"events": [{"title": "Fed", "endDate": "2027-01-29T00", "volume": 5000, "markets": [m]}]}
+
+    monkeypatch.setattr(markets, "ask", ask)
+    text = markets.markets("Fed cut")
+    assert "Cut?: Yes 25.0%" in text and "manifold did not answer" in text
