@@ -14,9 +14,9 @@ from .mind import Broke, Mind
 
 MODEL = "claude-opus-5-6"
 RUNS = 2  # independent forecasters, then a reviewer when they disagree
-ENOUGH = 1.5  # dollars for a question after which no further forecaster starts
-SEARCHES = 15
-TOGETHER = 4  # questions at the same time
+ENOUGH = 1.5  # dollars for a question after which no reviewer starts
+SEARCHES = 10
+TOGETHER = 3  # questions at the same time
 WIDER = 1.15  # language models give ranges that are too narrow
 FEW = 25  # discrete questions with up to this many outcomes get one chance for each
 
@@ -199,26 +199,34 @@ def forecast(mind, question):
     """
     today = f"{datetime.datetime.now(datetime.UTC):%A, %d %B %Y, %H:%M}"
     prompt = ASK.format(today=today, text=describe(question), form=FORMS[form(question)])
-    answers, reasons, start = [], [], mind.spent
-    for run in range(RUNS + 1):
-        if answers and mind.spent - start > ENOUGH or run == RUNS and not apart(question, answers):
-            break
-        if run == RUNS and len(answers) == RUNS:
-            prompt += REVIEW.format(reasons=comment(reasons))
-        try:
-            reply = mind.ask(MODEL, prompt, schema(question), searches=SEARCHES)
-            answers.append(read(question, reply))
-            numbers = ", ".join(f"{k} {v:g}" for k, v in reply.items() if k != "reasoning")
-            reasons.append(f"{reply['reasoning']}\n\nAnswer: {numbers}")
-        except Broke:
-            if not answers:
-                raise
-            break
-        except (ValueError, KeyError, anthropic.APIError) as error:
-            print("one forecaster failed:", type(error).__name__, flush=True)
+    with ThreadPoolExecutor(RUNS) as pool:
+        done = [r for r in pool.map(lambda _: opinion(mind, question, prompt), range(RUNS)) if r]
+    if len(done) < RUNS or mind.spent < ENOUGH and apart(question, [a for a, _ in done]):
+        review = REVIEW.format(reasons=comment([r for _, r in done])) if len(done) == RUNS else ""
+        done += [r for r in [opinion(mind, question, prompt + review)] if r]
+    answers, reasons = [a for a, _ in done], [r for _, r in done]
     if not answers:
         raise ValueError("no usable answer")
     return combine(question, answers), comment(reasons)
+
+
+def opinion(mind, question, prompt):
+    """
+    Forecast of a single agent.
+
+    :param mind: Mind
+    :param question: question from the API
+    :param prompt: full instructions
+    :return: result of ``read`` and the reasoning, or None when it failed
+    """
+    try:
+        reply = mind.ask(MODEL, prompt, schema(question), searches=SEARCHES)
+        result = read(question, reply)
+    except (ValueError, KeyError, OSError, anthropic.APIError) as error:
+        print("one forecaster failed:", type(error).__name__, str(error)[:200], flush=True)
+        return None
+    numbers = ", ".join(f"{k} {v:g}" for k, v in reply.items() if k != "reasoning")
+    return result, f"{reply['reasoning']}\n\nAnswer: {numbers}"
 
 
 def comment(reasons):

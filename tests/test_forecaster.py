@@ -134,7 +134,8 @@ def test_third_opinion_only_when_needed():
 
 def test_expensive_question_stops():
     fake = Fake({"percent": 20}, {"percent": 60}, cost=2)
-    assert bot.forecast(fake, ask("binary"))[0]["probability_yes"] == 0.2
+    bot.forecast(fake, ask("binary"))
+    assert fake.calls == 2
 
 
 def test_one_failure_is_survived():
@@ -273,6 +274,9 @@ def test_tool_calls_are_answered(monkeypatch):
 
         def __exit__(self, *a):
             return False
+
+        def __iter__(self):
+            return iter([1, 2])
 
         def get_final_message(self):
             return replies.pop(0)

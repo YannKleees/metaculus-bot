@@ -1,6 +1,7 @@
 """Ask Claude for research and for forecasts, and keep track of the cost."""
 
 import json
+import time
 
 import anthropic
 
@@ -12,6 +13,8 @@ PRICES = {  # dollars for a million tokens: input, output, cache write, cache re
     "claude-haiku-5-5": (0.1, 0.5, 0.125, 0.01),
 }
 SEARCH = 0.01  # dollars for one web search
+SOON, LATE = 360, 900  # seconds until a forecaster must answer, and until it is stopped
+DEAR = 1.0  # dollars until a forecaster must answer
 
 
 class Broke(Exception):
@@ -52,10 +55,11 @@ class Mind:
         if searches:
             more["tools"] = [
                 {"type": "web_search_20260318", "name": "web_search", "max_uses": searches},
-                {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": searches, "max_content_tokens": 20000},
+                {"type": "web_fetch_20260318", "name": "web_fetch", "max_uses": searches, "max_content_tokens": 12000},
                 *({"name": name, **about} for name, (_, about) in data.TOOLS.items()),
             ]
         talk = [{"role": "user", "content": prompt}]
+        start, paid = time.monotonic(), self.spent
         for _ in range(30):
             total = (self.whole or self).spent
             if total >= self.limit:
@@ -69,8 +73,13 @@ class Mind:
                 cache_control={"type": "ephemeral"},
                 **more,
             ) as stream:
+                for _ in stream:
+                    if time.monotonic() - start > LATE:
+                        raise TimeoutError("too slow")
                 reply = stream.get_final_message()
             self.pay(model, reply.usage)
+            took, cost = time.monotonic() - start, self.spent - paid
+            print(f"  {took:.0f} s, {cost:.2f} dollars, {reply.stop_reason}", flush=True)
             if reply.stop_reason not in ("pause_turn", "tool_use"):
                 break
             if reply.container:
@@ -81,6 +90,9 @@ class Mind:
                 results = [
                     {"type": "tool_result", "tool_use_id": c.id, "content": data.run(c.name, c.input)} for c in calls
                 ]
+                if took > SOON or cost > DEAR:
+                    results.append({"type": "text", "text": "Time is up. Answer now with what you have."})
+                    more["tool_choice"] = {"type": "none"}
                 talk.append({"role": "user", "content": results})
         if reply.stop_reason != "end_turn":
             raise ValueError(f"{model} stopped with {reply.stop_reason}")
