@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import requests
 
 API = "https://www.metaculus.com/api"
-KINDS = ("binary", "multiple_choice", "numeric", "discrete")
+KINDS = ("binary", "multiple_choice", "numeric", "discrete", "date")
 
 
 def call(method, path, **more):

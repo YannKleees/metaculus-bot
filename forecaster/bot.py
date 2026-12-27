@@ -61,6 +61,9 @@ FORMS = {
     "few": "Give the chance in percent for each outcome, in the order of the list. They add up to 100.",
     "numeric": "Give the percentiles of your distribution. The 5% to 95% range must hold the true value 9 of 10 times, "
     "so think about surprises on both sides. Values outside the range of the question are allowed if a bound is open.",
+    "date": "Give the percentiles of the day it happens, each as YYYY-MM-DD, the earliest first. If it has not happened "
+    "yet, no day may be before today. When it may never happen, or only after the range ends, give that part of the "
+    "percentiles days after the end of the range.",
 }
 
 EXAMPLE = {  # to test the connection to Claude without Metaculus
@@ -100,7 +103,21 @@ def describe(question):
             f"RANGE: {x[0]:g} to {x[-1]:g} {unit}. Lower values are {'' if low else 'not '}possible, "
             f"higher values are {'' if high else 'not '}possible."
         )
+    if kind == "date":
+        x, low, high = shape.grid(question), question["open_lower_bound"], question["open_upper_bound"]
+        parts.append(
+            f"RANGE: {day(x[0])} to {day(x[-1])}. Earlier days are {'' if low else 'not '}possible, "
+            f"later days are {'' if high else 'not '}possible."
+        )
     return "\n\n".join(parts)
+
+
+def day(number):
+    """
+    :param number: days since 1970
+    :return: date
+    """
+    return datetime.date(1970, 1, 1) + datetime.timedelta(days=int(number))
 
 
 def form(question):
@@ -124,10 +141,11 @@ def schema(question):
     names = {
         "binary": ["percent"],
         "numeric": [f"p{k}" for k in LEVELS],
+        "date": [f"p{k}" for k in LEVELS],
         "few": [f"o{i}" for i in range(len(shape.outcomes(question)))] if kind == "few" else [],
         "multiple_choice": [f"o{i}" for i in range(len(question.get("options") or []))],
     }[kind]
-    fields = {"reasoning": {"type": "string"}, **{n: {"type": "number"} for n in names}}
+    fields = {"reasoning": {"type": "string"}, **{n: {"type": "string" if kind == "date" else "number"} for n in names}}
     return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
 
 
@@ -139,8 +157,13 @@ def read(question, answer):
     :param answer: dict that follows the schema
     :return: chance, list of chances or dict of percentiles
     """
-    numbers = {k: float(v) for k, v in answer.items() if k != "reasoning"}
     kind = form(question)
+    if kind == "date":  # the middle of each day
+        days = [(datetime.date.fromisoformat(answer[f"p{k}"]) - day(0)).days + 0.5 for k in LEVELS]
+        if days != sorted(days):
+            raise ValueError("days out of order")
+        return dict(zip(LEVELS, days))
+    numbers = {k: float(v) for k, v in answer.items() if k != "reasoning"}
     if kind == "binary":
         if not 0 <= numbers["percent"] <= 100:
             raise ValueError("chance out of range")
@@ -189,7 +212,7 @@ def apart(question, answers):
     kind = form(question)
     if kind == "binary":
         return abs(a - b) > 0.15
-    if kind == "numeric":
+    if kind in ("numeric", "date"):
         return abs(a[50] - b[50]) > 0.5 * max(1e-12, min(a[80] - a[20], b[80] - b[20]))
     return max(abs(x / sum(a) - y / sum(b)) for x, y in zip(a, b)) > 0.15
 
@@ -241,7 +264,7 @@ def opinion(mind, question, prompt):
     except (ValueError, KeyError, OSError, anthropic.APIError) as error:
         print("one forecaster failed:", type(error).__name__, str(error)[:200], flush=True)
         return None
-    numbers = ", ".join(f"{k} {v:g}" for k, v in reply.items() if k != "reasoning")
+    numbers = ", ".join(f"{k} {v}" for k, v in reply.items() if k != "reasoning")
     return result, f"{reply['reasoning']}\n\nAnswer: {numbers}"
 
 

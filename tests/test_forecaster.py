@@ -168,7 +168,7 @@ def post(number, answered=False, kind="binary"):
 
 
 def test_answers_once(monkeypatch):
-    sent, posts = [], {1: post(1), 2: post(2, True), 3: post(3, kind="date")}
+    sent, posts = [], {1: post(1), 2: post(2, True), 3: post(3, kind="conditional")}
 
     def call(method, path, **more):
         if path == "/posts/":
@@ -329,3 +329,21 @@ def test_plan_goes_on_without_credit(monkeypatch):
     monkeypatch.setattr(plan, "Plan", lambda: Fake({"percent": 20}))
     result, _ = bot.forecast(Fake(*[mind.Broke("empty")] * 3, cost=0), ask("binary"))
     assert result["probability_yes"] == pytest.approx(0.2)
+
+
+def test_date():
+    question = ask("date", low=1653782400, high=1811462400)  # 29 May 2022 to 28 May 2027
+    text = bot.describe(question)
+    assert "2022-05-29 to 2027-05-28" in text
+    days = ["2027-01-05", "2027-01-20", "2027-02-01", "2027-02-20", "2027-04-01", "2027-05-01", "2027-06-10"]
+    days += ["2028-01-01", "2029-01-01", "2032-01-01", "2060-01-01"]
+    answer = dict(zip([f"p{k}" for k in data.LEVELS], days))
+    assert bot.schema(question)["properties"]["p50"] == {"type": "string"}
+    result, _ = bot.forecast(Fake(answer, answer), question)
+    cdf = result["continuous_cdf"]
+    allowed(cdf, question)
+    assert 0.5 < cdf[-1] < 0.6  # about 55% before the end of the range
+    now = np.searchsorted(shape.grid(question), 20814)  # 27 December 2026
+    assert cdf[now] < 0.03
+    with pytest.raises(ValueError):
+        bot.read(question, {**answer, "p1": "2030-01-01"})

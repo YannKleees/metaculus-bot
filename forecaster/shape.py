@@ -7,12 +7,15 @@ SPREAD = 0.03  # share of probability spread evenly over the whole range, so a s
 
 def grid(question):
     """
-    Values that belong to the points of the distribution.
+    Values that belong to the points of the distribution. Dates are days since 1970.
 
     :param question: question from the API
     :return: array of n + 1 values, n is 200 for numeric questions
     """
     scale = question["scaling"]
+    if question.get("type") == "date":
+        size = scale.get("inbound_outcome_count") or 200
+        return np.linspace(scale["range_min"], scale["range_max"], size + 1) / 86400
     if scale.get("continuous_range"):
         return np.array(scale["continuous_range"], float)
     n = scale.get("inbound_outcome_count") or 200
