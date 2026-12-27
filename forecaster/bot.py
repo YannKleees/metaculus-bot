@@ -48,6 +48,16 @@ FORMS = {
     "so think about surprises on both sides. Values outside the range of the question are allowed if a bound is open.",
 }
 
+EXAMPLE = {  # to test the connection to Claude without Metaculus
+    "title": "What will the S&P 500 close at on the last trading day of the next month?",
+    "type": "numeric",
+    "description": "The S&P 500 is an index of 500 large US companies.",
+    "resolution_criteria": "The official close on that day, as shown by Yahoo Finance for ^GSPC.",
+    "scaling": {"range_min": 5000, "range_max": 10000, "zero_point": None},
+    "open_lower_bound": True,
+    "open_upper_bound": True,
+}
+
 
 def describe(question):
     """
@@ -250,6 +260,10 @@ def main():
     ask.add_argument("--spend", type=float, default=float(os.environ.get("SPEND") or 5), help="dollars for this run")
     ask.add_argument("--limit", type=int, default=99, help="highest number of questions for each look")
     args = ask.parse_args()
+    if args.tournaments == ["example"]:
+        mind = Mind(args.spend)
+        result, comment = forecast(mind, EXAMPLE)
+        return print(result, comment, f"{mind.spent:.2f} dollars spent", sep="\n\n")
     mind, failed, end = Mind(args.spend), {}, time.monotonic() + args.minutes * 60
     while True:
         try:

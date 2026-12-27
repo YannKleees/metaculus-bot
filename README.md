@@ -11,7 +11,7 @@ A bot that forecasts real events for the [Metaculus FutureEval tournament](https
 ## Set up
 
 1. Add the secrets `METACULUS_TOKEN` and `ANTHROPIC_API_KEY` under Settings, Secrets and variables, Actions.
-2. Start the workflow "Forecast" by hand. It answers one question in the unscored testing area.
+2. Start the workflow "Forecast" by hand. With `example` it only asks Claude, with `bot-testing-area` it answers one question that is not scored.
 3. Add the variable `TOURNAMENTS` with the value `minibench`. From then on the bot runs by itself. Delete it to stop.
 
 `SPEND` is an optional variable with the dollars one run may spend. The default is 15.

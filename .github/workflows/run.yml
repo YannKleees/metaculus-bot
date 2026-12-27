@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tournaments:
-        description: Where to forecast. Use bot-testing-area for the first test.
-        default: bot-testing-area
+        description: Where to forecast. "example" asks Claude a sample question and sends nothing, bot-testing-area is not scored.
+        default: example
       limit:
         description: Highest number of questions
         default: "1"
@@ -40,7 +40,7 @@ jobs:
           TOURNAMENTS: ${{ inputs.tournaments }}
           LIMIT: ${{ inputs.limit }}
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
       - name: Keep looking
         if: github.event_name == 'schedule'
         run: python -m forecaster.bot $TOURNAMENTS --minutes 55 --spend ${SPEND:-15}
@@ -48,4 +48,4 @@ jobs:
           TOURNAMENTS: ${{ vars.TOURNAMENTS }}
           SPEND: ${{ vars.SPEND }}
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
