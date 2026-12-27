@@ -12,6 +12,12 @@ on:
       limit:
         description: Highest number of questions
         default: "1"
+      minutes:
+        description: Keep looking for this long
+        default: "0"
+      spend:
+        description: Highest cost in dollars
+        default: "3"
 
 permissions:
   contents: read
@@ -33,10 +39,12 @@ jobs:
       - run: pip install -q -r requirements.txt
       - name: Test once
         if: github.event_name == 'workflow_dispatch'
-        run: python -m forecaster.bot $TOURNAMENTS --limit $LIMIT --spend 3
+        run: python -m forecaster.bot $TOURNAMENTS --limit $LIMIT --minutes $MINUTES --spend $MONEY
         env:
           TOURNAMENTS: ${{ inputs.tournaments }}
           LIMIT: ${{ inputs.limit }}
+          MINUTES: ${{ inputs.minutes }}
+          MONEY: ${{ inputs.spend }}
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
       - name: Keep looking
