@@ -14,7 +14,7 @@ PRICES = {  # dollars for a million tokens: input, output, cache write, cache re
 }
 SEARCH = 0.01  # dollars for one web search
 SOON, LATE = 360, 900  # seconds until a forecaster must answer, and until it is stopped
-DEAR = 1.0  # dollars until a forecaster must answer
+DEAR = 0.8  # dollars until a forecaster must answer
 
 
 class Broke(Exception):
@@ -59,7 +59,7 @@ class Mind:
                 *({"name": name, **about} for name, (_, about) in data.TOOLS.items()),
             ]
         talk = [{"role": "user", "content": prompt}]
-        start, paid = time.monotonic(), self.spent
+        start, cost = time.monotonic(), 0
         for _ in range(30):
             total = (self.whole or self).spent
             if total >= self.limit:
@@ -77,8 +77,8 @@ class Mind:
                     if time.monotonic() - start > LATE:
                         raise TimeoutError("too slow")
                 reply = stream.get_final_message()
-            self.pay(model, reply.usage)
-            took, cost = time.monotonic() - start, self.spent - paid
+            cost += self.pay(model, reply.usage)
+            took = time.monotonic() - start
             print(f"  {took:.0f} s, {cost:.2f} dollars, {reply.stop_reason}", flush=True)
             if reply.stop_reason not in ("pause_turn", "tool_use"):
                 break
@@ -105,6 +105,7 @@ class Mind:
 
         :param model: name of the model
         :param usage: usage of the answer
+        :return: dollars
         """
         put, out, write, read = PRICES[model]
         cost = (
@@ -118,3 +119,4 @@ class Mind:
         self.spent += cost
         if self.whole:
             self.whole.spent += cost
+        return cost

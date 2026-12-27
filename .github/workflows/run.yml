@@ -21,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: write  # to start the next run
 
 concurrency:
   group: forecast
@@ -37,6 +38,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -q -r requirements.txt
+      - run: echo "BEGAN=$(date +%s)" >> $GITHUB_ENV
       - name: Test once
         if: github.event_name == 'workflow_dispatch'
         run: python -m forecaster.bot $TOURNAMENTS --limit $LIMIT --minutes $MINUTES --spend $MONEY
@@ -55,3 +57,12 @@ jobs:
           SPEND: ${{ vars.SPEND }}
           METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
+      - name: Start the next run
+        # The schedule of GitHub is not reliable. A run that broke early does not start another one.
+        if: always() && !cancelled() && (github.event_name == 'schedule' || inputs.minutes != '0')
+        run: |
+          if [ $(($(date +%s) - BEGAN)) -gt 1200 ]; then
+            gh workflow run run.yml -R $GITHUB_REPOSITORY -f tournaments="minibench 33232" -f limit=99 -f minutes=55 -f spend=15
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

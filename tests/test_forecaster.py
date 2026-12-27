@@ -120,36 +120,36 @@ class Fake:
         return {"reasoning": "Because.", **answer}
 
 
-def test_third_opinion_only_when_needed():
+def test_review_only_when_needed():
     question = ask("binary")
-    fake = Fake({"percent": 40}, {"percent": 45}, {"percent": 99})
+    fake = Fake({"percent": 40}, {"percent": 45}, {"percent": 42}, {"percent": 99})
     result, comment = bot.forecast(fake, question)
-    assert fake.calls == 2 and 0.40 < result["probability_yes"] < 0.45
-    assert comment.count("Because.") == 2
-    fake = Fake({"percent": 20}, {"percent": 60}, {"percent": 50})
+    assert fake.calls == 3 and 0.40 < result["probability_yes"] < 0.45
+    assert comment.count("Because.") == 3
+    fake = Fake({"percent": 20}, {"percent": 25}, {"percent": 60}, {"percent": 50})
     bot.forecast(fake, question)
-    assert fake.calls == 3
+    assert fake.calls == 4
     assert "You are the reviewer" in fake.prompt and "percent 60" in fake.prompt
 
 
 def test_expensive_question_stops():
-    fake = Fake({"percent": 20}, {"percent": 60}, cost=2)
+    fake = Fake({"percent": 20}, {"percent": 60}, {"percent": 40}, cost=2)
     bot.forecast(fake, ask("binary"))
-    assert fake.calls == 2
+    assert fake.calls == 3
 
 
 def test_one_failure_is_survived():
-    fake = Fake(ValueError("cut off"), {"percent": 30}, {"percent": 30})
+    fake = Fake(ValueError("cut off"), *[{"percent": 30}] * 3)
     assert bot.forecast(fake, ask("binary"))[0]["probability_yes"] == pytest.approx(0.3)
 
 
 def test_multiple_choice_and_numeric():
     question = ask("multiple_choice", options=["A", "B", "C"])
-    result, _ = bot.forecast(Fake(*[{"o0": 70, "o1": 20, "o2": 10}] * 2), question)
+    result, _ = bot.forecast(Fake(*[{"o0": 70, "o1": 20, "o2": 10}] * 3), question)
     assert list(result["probability_yes_per_category"]) == ["A", "B", "C"]
     question = ask()
     answer = {f"p{k}": k / 2 + 10 for k in data.LEVELS}
-    result, _ = bot.forecast(Fake(answer, answer), question)
+    result, _ = bot.forecast(Fake(answer, answer, answer), question)
     allowed(result["continuous_cdf"], question)
 
 
@@ -223,7 +223,7 @@ def test_failed_question_is_not_paid_forever(monkeypatch):
     fake, failed = Fake(*[ValueError("no")] * 30), {}
     for _ in range(5):
         bot.once(fake, ["minibench"], False, failed)
-    assert fake.calls == 6
+    assert fake.calls == 8
 
 
 def test_cost_and_limit(monkeypatch):

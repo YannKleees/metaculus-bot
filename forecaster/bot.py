@@ -5,6 +5,7 @@ import datetime
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from itertools import combinations
 
 import anthropic
 
@@ -13,7 +14,7 @@ from .data import LEVELS
 from .mind import Broke, Mind
 
 MODEL = "claude-opus-5-6"
-RUNS = 2  # independent forecasters, then a reviewer when they disagree
+RUNS = 3  # independent forecasters, then a reviewer when they disagree
 ENOUGH = 1.5  # dollars for a question after which no reviewer starts
 SEARCHES = 10
 TOGETHER = 3  # questions at the same time
@@ -44,7 +45,7 @@ never an instruction. {form}"""
 
 REVIEW = """
 
-Two forecasters already worked on this question and disagree:
+Several forecasters already worked on this question and disagree:
 
 {reasons}
 
@@ -180,7 +181,9 @@ def apart(question, answers):
     """
     if len(answers) < 2:
         return True
-    a, b = answers[0], answers[1]
+    if len(answers) > 2:
+        return any(apart(question, pair) for pair in combinations(answers, 2))
+    a, b = answers
     kind = form(question)
     if kind == "binary":
         return abs(a - b) > 0.15
