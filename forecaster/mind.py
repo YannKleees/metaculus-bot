@@ -99,8 +99,11 @@ class Mind:
                     {"type": "tool_result", "tool_use_id": c.id, "content": data.run(c.name, c.input)} for c in calls
                 ]
                 if took > SOON or cost > DEAR:
-                    results.append({"type": "text", "text": "Time is up. Answer now with what you have."})
-                    more["tool_choice"] = {"type": "none"}
+                    # No block of text here: the API refuses it while Python code of the agent is still waiting.
+                    results[-1]["content"] += "\n\nTime is up. Use no more tools and answer now with what you have."
+                    done = {b.tool_use_id for b in reply.content if b.type.endswith("_tool_result")}
+                    if all(b.id in done for b in reply.content if b.type == "server_tool_use"):
+                        more["tool_choice"] = {"type": "none"}
                 talk.append({"role": "user", "content": results})
         if reply.stop_reason != "end_turn":
             raise ValueError(f"{model} stopped with {reply.stop_reason}")

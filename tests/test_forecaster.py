@@ -558,3 +558,41 @@ def test_results_of_earlier_rounds_are_remembered(monkeypatch):
     monkeypatch.setattr(learn, "past", lambda: [row, *rest])
     text = bot.memory("minibench", {**post(1), "title": "Snowfall at Minneapolis airport?"})
     assert "Result: no, -40 points" in text and "different" not in text
+
+
+def test_time_is_up_adds_no_text_block(monkeypatch):
+    usage = Box(
+        input_tokens=1, output_tokens=1, cache_creation_input_tokens=0, cache_read_input_tokens=0, server_tool_use=None
+    )
+    call = Box(type="tool_use", id="a", name="nothing", input={})
+    waiting = Box(type="server_tool_use", id="s", name="code_execution", input={})
+    finished = Box(type="code_execution_tool_result", tool_use_id="s")
+    answer = Box(stop_reason="end_turn", content=[Box(type="text", text="7")], container=None, usage=usage)
+    seen = []
+
+    class Stream:
+        def __init__(self, reply):
+            self.reply = reply
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def __iter__(self):
+            return iter([1])
+
+        def get_final_message(self):
+            return self.reply
+
+    monkeypatch.setattr(mind, "DEAR", -1)
+    for content, forced in (([waiting, call], False), ([waiting, finished, call], True)):
+        replies = [Box(stop_reason="tool_use", content=content, container=None, usage=usage), answer]
+        seen.clear()
+        one = mind.Mind(1)
+        monkeypatch.setattr(one.client.messages, "stream", lambda r=replies, **m: seen.append(m) or Stream(r.pop(0)))
+        assert one.ask("claude-opus-5-6", "Hi", searches=2) == "7"
+        assert {b["type"] for b in seen[1]["messages"][2]["content"]} == {"tool_result"}
+        assert "Time is up" in seen[1]["messages"][2]["content"][0]["content"]
+        assert ("tool_choice" in seen[1]) == forced
