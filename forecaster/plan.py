@@ -71,7 +71,11 @@ class Plan:
         """
         server = {"command": sys.executable, "args": ["-m", "forecaster.tools"], "env": {"PYTHONPATH": str(HOME)}}
         # Claude Code never sees the token of Metaculus.
-        keep = {k: os.environ[k] for k in ("PATH", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY") if k in os.environ}
+        keep = {
+            k: os.environ[k]
+            for k in ("PATH", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "TAVILY_API_KEY")
+            if k in os.environ
+        }
         if "CLAUDE_CODE_OAUTH_TOKEN" in keep:
             keep.pop("ANTHROPIC_API_KEY", None)  # it would be used first
         command = ["claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "stream-json", "--verbose"]

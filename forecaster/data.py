@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import requests
 
+from . import news
 from .markets import markets
 from .pages import load, table
 
@@ -312,6 +313,25 @@ TOOLS = {
         },
     ),
 }
+
+if news.ready():
+    TOOLS["get_news"] = (
+        news.news,
+        {
+            "description": "A second search engine with its own index. Use it once or twice for each question, after your own "
+            "web search, to find recent articles that you missed. Never more than five times. Open the page itself "
+            "before you rely on a number.",
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "words": {"type": "string", "description": "a short query, like for a search engine"},
+                    "days": {"type": "integer", "description": "how old the pages may be, 30 without it"},
+                    "topic": {"type": "string", "enum": ["news", "general"], "description": "news without it"},
+                },
+                "required": ["words"],
+            },
+        },
+    )
 
 
 def run(name, values):

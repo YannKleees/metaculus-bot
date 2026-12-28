@@ -131,8 +131,20 @@ jobs:
               print(f"== {name} {values} {time.time() - start:.0f} s, {len(text)} characters")
               print("\n".join(x for x in text.splitlines() if "kalshi" in x.lower() or "work" in x or "answer" in x) or text[:300])
           P
+      - name: Second search engine, when there is a key
+        env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+        run: |
+          python - <<'P'
+          from forecaster import data, news
+          print("tavily key saved:", news.ready())
+          if news.ready():
+              text = data.run("get_news", {"words": "Federal Reserve interest rate decision"})
+              print(len(text), "characters:", text[:300].replace("\n", " | "))
+          P
       - name: Does Claude accept the tools and the instructions? Counting tokens is free.
         env:
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY || secrets.ANTROPIC }}
         run: |
           python - <<'P'

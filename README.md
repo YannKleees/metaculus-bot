@@ -12,7 +12,7 @@ The bot also shows its agents what it said about related questions of the same t
 
 ## Set up
 
-1. Add the secrets `METACULUS_TOKEN` and `ANTHROPIC_API_KEY` under Settings, Secrets and variables, Actions.
+1. Add the secrets `METACULUS_TOKEN` and `ANTHROPIC_API_KEY` under Settings, Secrets and variables, Actions. `TAVILY_API_KEY` is optional and adds a second search engine.
 2. Start the workflow "Forecast" by hand. With `example` it only asks Claude, with `bot-testing-area` it answers one question that is not scored.
 3. The bot now runs by itself. The tournaments are in `.github/workflows/run.yml`. To stop it, disable the workflow "Forecast" under Actions.
 
